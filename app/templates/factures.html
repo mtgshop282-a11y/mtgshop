@@ -1348,6 +1348,22 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    // ----- Fenêtre « Modifier la facture » -----
+    if (addArticleBtn) addArticleBtn.addEventListener('click', () => ajouterNouvelArticle());
+    const editModePaiement = document.getElementById('editModePaiement');
+    const editMontantCash = document.getElementById('editMontantCash');
+    if (editModePaiement) editModePaiement.addEventListener('change', updatePaiementFields);
+    if (editMontantCash) editMontantCash.addEventListener('input', updatePaiementFields);
+    const editFactureForm = document.getElementById('editFactureForm');
+    if (editFactureForm) {
+        // Touche Entrée dans un champ : on enregistre comme avec le bouton
+        editFactureForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            enregistrerModificationFacture();
+        });
+    }
+    if (saveEditFactureBtn) saveEditFactureBtn.addEventListener('click', enregistrerModificationFacture);
+
     // Gestion du bouton d'ouverture du modal pour annulation
     const cancelOpenButtons = document.querySelectorAll('.cancel-open-details-btn');
     if (cancelOpenButtons) {
@@ -1540,11 +1556,11 @@ function afficherDetailsFacture(data) {
                     if (response.redirected) {
                         window.location.href = response.url;
                     } else {
-                        window.location.reload();
+                        (window.rafraichirContenu ? rafraichirContenu() : location.reload());
                     }
                 }).catch(error => {
                     console.error('Erreur lors de l\'annulation:', error);
-                    window.location.reload();
+                    (window.rafraichirContenu ? rafraichirContenu() : location.reload());
                 });
             };
         } else {
@@ -1737,6 +1753,72 @@ function ajouterNouvelArticle(produitData = null) {
     updateMontantTotal();
     
     return newRow;
+}
+
+// Enregistrer les modifications de la facture (route /factures/modifier)
+let enregistrementFactureEnCours = false;
+function enregistrerModificationFacture() {
+    if (enregistrementFactureEnCours) return;   // double clic
+    const form = document.getElementById('editFactureForm');
+    const bouton = document.getElementById('saveEditFactureBtn');
+    const erreur = message => (window.showNotification ? showNotification(message, 'error', 7000) : alert(message));
+
+    const nomClient = document.getElementById('editNomClient').value.trim();
+    if (!nomClient) { erreur('Le nom du client est obligatoire.'); document.getElementById('editNomClient').focus(); return; }
+
+    const articles = [];
+    const lignes = document.querySelectorAll('#articlesBody .article-row');
+    for (const [i, ligne] of Array.from(lignes).entries()) {
+        const produitId = parseInt(ligne.querySelector('.produit-select').value, 10);
+        const quantite = parseInt(ligne.querySelector('.quantite-input').value, 10);
+        const prix = parseFloat(ligne.querySelector('.prix-input').value);
+        if (!produitId) { erreur(`Article ${i + 1} : choisissez un produit.`); return; }
+        if (!(quantite > 0)) { erreur(`Article ${i + 1} : la quantité doit être au moins 1.`); return; }
+        if (!(prix >= 0)) { erreur(`Article ${i + 1} : prix invalide.`); return; }
+        articles.push({ produit_id: produitId, quantite: quantite, montant_total: Math.round(quantite * prix * 100) / 100 });
+    }
+    if (!articles.length) { erreur('La facture doit contenir au moins un article.'); return; }
+
+    const total = updateMontantTotal();
+    const modePaiement = document.getElementById('editModePaiement').value;
+    const montantCash = parseFloat(document.getElementById('editMontantCash').value) || 0;
+    if (montantCash < 0 || (modePaiement === 'credit' && montantCash > total + 0.005)) {
+        erreur('Le montant cash doit être compris entre 0 et le total de la facture.'); return;
+    }
+
+    const donnees = {
+        facture_id: parseInt(document.getElementById('editFactureId').value, 10),
+        nom_client: nomClient,
+        mode_paiement: modePaiement,
+        montant_cash: montantCash,
+        type_livraison: document.getElementById('editTypeLivraison').value,
+        lieu_retrait: document.getElementById('editLieuRetrait').value.trim() || 'magasin',
+        notes: document.getElementById('editNotes').value.trim(),
+        articles: articles
+    };
+
+    enregistrementFactureEnCours = true;
+    const texteBouton = bouton.innerHTML;
+    bouton.disabled = true;
+    bouton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Enregistrement…';
+    const fin = () => { enregistrementFactureEnCours = false; bouton.disabled = false; bouton.innerHTML = texteBouton; };
+
+    fetch('/factures/modifier', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify(donnees)
+    })
+    .then(r => r.json().catch(() => ({ success: false, message: `Erreur du serveur (${r.status}).` })))
+    .then(resultat => {
+        fin();
+        if (!resultat.success) { erreur(resultat.message || 'La modification a échoué.'); return; }
+        const modale = bootstrap.Modal.getInstance(document.getElementById('editFactureModal'));
+        if (modale) modale.hide();
+        if (window.showNotification) showNotification(resultat.message || 'Facture modifiée.', 'success');
+        // Mettre à jour la liste (sans recharger la page si possible)
+        setTimeout(() => (window.rafraichirContenu ? rafraichirContenu() : location.reload()), 400);
+    })
+    .catch(() => { fin(); erreur("Connexion impossible : la facture n'a pas été modifiée. Réessayez."); });
 }
 
 // Mettre à jour le total d'un article

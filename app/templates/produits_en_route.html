@@ -76,6 +76,11 @@
                                 {% endif %}
                             </td>
                         </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <!-- Fenêtres de modification (hors du tableau : un <div> n'a pas sa place dans <tbody>) -->
+                {% for p in produits %}
 
                         <!-- Modale de modification pour ce produit -->
                         <div class="modal fade" id="modifierModal{{ p.id }}" tabindex="-1" aria-labelledby="modifierModalLabel{{ p.id }}" aria-hidden="true">
@@ -118,9 +123,7 @@
                             </div>
                           </div>
                         </div>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                {% endfor %}
             </div>
             {% if not produits %}
             <div class="empty-state">

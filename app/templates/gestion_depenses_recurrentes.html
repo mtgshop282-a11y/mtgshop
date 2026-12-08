@@ -404,6 +404,11 @@
                                 </div>
                             </td>
                         </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <!-- Fenêtres de modification (hors du tableau : un <div> n'a pas sa place dans <tbody>) -->
+                {% for depense in depenses %}
 
                         <!-- Modal pour modifier une dépense -->
                         <div class="modal fade" id="modalModifier{{ depense.id }}" tabindex="-1" aria-labelledby="modalModifierLabel{{ depense.id }}" aria-hidden="true">
@@ -454,9 +459,7 @@
                                 </div>
                             </div>
                         </div>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                {% endfor %}
             </div>
             
             <!-- Résumé statistique -->
@@ -578,7 +581,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const filterMontantMin = document.getElementById('filterMontantMin');
     const searchGlobal = document.getElementById('searchGlobal');
     const depensesTableBody = document.getElementById('depensesTableBody');
-    const rows = Array.from(depensesTableBody.querySelectorAll('tr.depense-row'));
+    const rows = depensesTableBody ? Array.from(depensesTableBody.querySelectorAll('tr.depense-row')) : [];
     const totalDepenses = document.getElementById('totalDepenses');
     const visibleCount = document.getElementById('visible-count');
     const exportCSVButton = document.getElementById('exportCSV');
@@ -946,24 +949,16 @@ document.addEventListener('DOMContentLoaded', function() {
             const description = this.getAttribute('data-description');
             
             if (confirm(`Êtes-vous sûr de vouloir supprimer la dépense récurrente "${description}" ?`)) {
-                fetch(`/depenses_recurrentes/supprimer/${depenseId}`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    }
-                })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        location.reload();
-                    } else {
-                        alert('Erreur lors de la suppression : ' + data.message);
-                    }
-                })
-                .catch(error => {
-                    console.error('Erreur:', error);
-                    alert('Erreur lors de la suppression');
-                });
+                // Formulaire envoyé au serveur (sans rechargement si possible)
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = "{{ url_for('routes.supprimer_depense_recurrente') }}";
+                form.hidden = true;
+                const champ = document.createElement('input');
+                champ.type = 'hidden'; champ.name = 'idDel'; champ.value = depenseId;
+                form.appendChild(champ);
+                document.body.appendChild(form);
+                form.requestSubmit();
             }
         });
     });

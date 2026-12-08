@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0f172a">
+    <!-- Fondu entre les pages : déclaré ici pour être actif dès le début du chargement -->
+    <style>@view-transition { navigation: auto; } @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }</style>
     <title>{% block title %}Gestion MKM{% endblock %}</title>
     <link rel="icon" href="{{ url_for('static', filename='uploads/logo.png') }}">
 
@@ -17,7 +19,21 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <!-- Thème global de l'application -->
-    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css') }}?v=2.7" rel="stylesheet">
+
+    <!-- Préchargement des pages au survol / au toucher d'un lien (navigation quasi instantanée) -->
+    <script type="speculationrules">
+    {"prefetch": [{"where": {"and": [
+        {"href_matches": "/*"},
+        {"not": {"href_matches": "/logout"}},
+        {"not": {"href_matches": "/telecharger_base_donnees"}},
+        {"not": {"href_matches": "/api/*"}},
+        {"not": {"href_matches": "/static/*"}},
+        {"not": {"selector_matches": "[data-no-loading], [download], [target=_blank]"}}
+    ]}, "eagerness": "moderate"}]}
+    </script>
+    <!-- Envoi des formulaires sans rechargement : doit passer avant les scripts des pages -->
+    <script src="{{ url_for('static', filename='js/formulaires.js') }}?v=2.7"></script>
 
     {% if request.endpoint == 'routes.ventes' %}
     <style>
@@ -243,8 +259,9 @@
 
     <script src="{{ url_for('static', filename='js/jquery-3.6.0.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/navigation.js') }}?v=2.7"></script>
 
-    <script>
+    <script id="script-layout">
         // ----- Menu mobile -----
         const sidebar = document.getElementById('sidebar');
         const sidebarOverlay = document.getElementById('sidebar-overlay');

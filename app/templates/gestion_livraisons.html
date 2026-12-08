@@ -597,7 +597,7 @@ document.getElementById('confirmLivrerBtn').addEventListener('click', async func
             
             // Recharger la page après 1 seconde
             setTimeout(() => {
-                window.location.reload();
+                (window.rafraichirContenu ? rafraichirContenu() : location.reload());
             }, 1000);
         } else {
             showNotification(result.message, 'error');
@@ -656,7 +656,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if ('{{ statut_filter }}' === 'en_attente' || '{{ statut_filter }}' === 'tous') {
         setTimeout(() => {
             showNotification('Mise à jour automatique...', 'info');
-            setTimeout(() => window.location.reload(), 1000);
+            setTimeout(() => (window.rafraichirContenu ? rafraichirContenu({ silencieux: true }) : location.reload()), 1000);
         }, 60000); // 60 secondes
     }
     

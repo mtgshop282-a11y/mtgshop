@@ -543,7 +543,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Auto-refresh toutes les 30 secondes pour les livraisons non terminées
     if ('{{ livraison.statut }}' !== 'livree' && '{{ livraison.statut }}' !== 'annulee') {
         setInterval(() => {
-            window.location.reload();
+            (window.rafraichirContenu ? rafraichirContenu({ silencieux: true }) : location.reload());
         }, 30000); // 30 secondes
     }
     

@@ -837,3 +837,22 @@ hr { border-color: var(--mkm-border); opacity: 1; }
 /* Carte chiffre clé servant de filtre : état sélectionné */
 a.kpi { cursor: pointer; }
 .kpi.shadow { box-shadow: 0 0 0 2px var(--kpi-color, var(--mkm-primary)), var(--mkm-shadow) !important; }
+
+/* ===================== Navigation fluide ===================== */
+/* Fondu entre les pages (activé dans layout.html) : le menu et la barre du haut restent en place */
+.sidebar { view-transition-name: barre-laterale; }
+.topbar { view-transition-name: barre-haut; }
+::view-transition-group(barre-laterale), ::view-transition-old(barre-laterale), ::view-transition-new(barre-laterale),
+::view-transition-group(barre-haut), ::view-transition-old(barre-haut), ::view-transition-new(barre-haut) { animation: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
+
+/* Barre de progression en haut de l'écran */
+#barre-navigation {
+    position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 2000;
+    background: linear-gradient(90deg, #60a5fa, #2563eb); box-shadow: 0 0 8px rgba(37, 99, 235, .6);
+    opacity: 0; pointer-events: none; transition: width 2.5s cubic-bezier(.1, .7, .3, 1), opacity .2s;
+}
+#barre-navigation.active { opacity: 1; }
+
+/* Formulaire en cours d'envoi */
+form[data-envoi-en-cours] button[disabled] { cursor: progress; }
