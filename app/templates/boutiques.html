@@ -39,6 +39,7 @@
 <tbody>{% for ligne in lignes %}
 <tr><td class="text-start fw-semibold">{{ ligne[0].nom }}
 {% set incomplet = not (ligne[0].adresse and ligne[0].numero_impot and ligne[0].telephone) %}
+<a class="d-block small mt-1" href="{{ url_for('routes.gestion_utilisateurs', admin_boutique=ligne[0].id) }}"><i class="fas fa-user-plus me-1"></i>Ajouter un administrateur</a>
 {% if incomplet %}
 <small class="d-block text-warning">Coordonnées à compléter</small>{% endif %}</td>
 {% for m in ligne[1:] %}<td>{{ m if loop.index<=2 else '%.2f'|format(m) }}</td>{% endfor %}
@@ -86,7 +87,7 @@
 </form></details>
 <section class="card card-body mb-3">
 <h5>Accès par boutique</h5>
-<p class="small text-muted">Les administrateurs accèdent à tout le réseau. Un nouvel employé rejoint la boutique active. Un changement de site principal conserve ses droits principaux et retire son ancien accès principal.</p>
+<p class="small text-muted">Seuls les administrateurs réseau accèdent à toutes les boutiques. Un administrateur de boutique reste limité à son site principal. Un nouvel employé rejoint la boutique active. Un changement de site principal conserve ses droits principaux et retire son ancien accès principal.</p>
 {% if utilisateurs.values()|rejectattr('role','equalto','admin')|list %}
 <form action="/boutiques/acces" method="post" data-sans-ajax>
 <div class="row g-2 align-items-end">

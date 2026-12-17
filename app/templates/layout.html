@@ -196,7 +196,11 @@
                 <div class="nav-section">Administration</div>
                 {% if current_user.is_admin() %}
                     {{ nav_item('reseau.boutiques', '/boutiques', 'fa-shop', 'Mes boutiques') }}
+                {% endif %}
+                {% if current_user.gere_equipe() %}
                     {{ nav_item('routes.gestion_utilisateurs', '/gestion_utilisateurs', 'fa-users-gear', 'Utilisateurs') }}
+                {% endif %}
+                {% if current_user.is_admin() %}
                     <a href="{{ url_for('routes.telecharger_base_donnees') }}" class="nav-link" data-no-loading>
                         <i class="fas fa-database"></i><span>Sauvegarder la base</span>
                     </a>
@@ -210,7 +214,7 @@
             <img src="{{ photo_profil }}" alt="">
             <div class="text-truncate">
                 <div class="who text-truncate">{{ current_user.firstname or '' }} {{ current_user.lastname or '' }}</div>
-                <div class="role">{{ current_user.role }}</div>
+                <div class="role">{{ current_user.libelle_role }}</div>
             </div>
             <a href="/logout" title="Déconnexion" aria-label="Déconnexion"><i class="fas fa-arrow-right-from-bracket"></i></a>
         </div>
@@ -288,7 +292,7 @@
 
         <footer class="app-footer">
             <span>© {{ annee_courante if annee_courante is defined else '' }} MKM Shop — Gestion commerciale</span>
-            <span>Version 2.1{% if current_user.is_authenticated %} · Connecté en tant que <strong class="text-capitalize">{{ current_user.role }}</strong>{% endif %}</span>
+            <span>Version 2.1{% if current_user.is_authenticated %} · Connecté en tant que <strong class="text-capitalize">{{ current_user.libelle_role }}</strong>{% endif %}</span>
         </footer>
     </div>
 

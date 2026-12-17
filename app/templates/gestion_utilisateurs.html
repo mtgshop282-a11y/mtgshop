@@ -23,7 +23,13 @@
         <i class="fas fa-users-cog"></i> Gestion des Utilisateurs
     </h2>
 
-    <p>Les employés sont rattachés à une boutique principale. Seuls les administrateurs ont accès à tout le réseau. <a href="/boutiques">Affectations et droits par boutique</a></p>
+    {% if current_user.is_admin() %}
+    <p>L’administrateur de boutique gère les ventes, les stocks, les finances et l’équipe de sa seule boutique.
+    Seul l’administrateur réseau peut nommer les administrateurs et gérer les <a href="/boutiques">accès à plusieurs boutiques</a>.</p>
+    {% if cible %}<div class="alert alert-info">Création d’un administrateur pour <strong>{{ g.sites[cible].nom }}</strong>. La boutique active reste {{ g.site.nom }}.</div>{% endif %}
+    {% else %}
+    <p>Équipe de <strong>{{ g.site.nom }}</strong>. Les administrateurs et les comptes partagés entre boutiques sont gérés par l’administrateur réseau.</p>
+    {% endif %}
     <div class="card mb-4">
         <div class="card-header">
             <h5 class="mb-0"><i class="fas fa-user-plus"></i> Ajouter un Utilisateur</h5>
@@ -33,7 +39,7 @@
                 <input type="hidden" name="user_id" id="user_id" value="">
                 <label class="form-label mb-3 w-100">Boutique principale
                     <select name="boutique_id" class="form-select">
-                        {% for s in g.sites.values() %}<option value="{{ s.id }}" {% if s.id==g.site_id %}selected{% endif %}>{{ s.nom }}</option>{% endfor %}
+                        {% for s in g.sites.values() %}<option value="{{ s.id }}" {% if s.id==(cible or g.site_id) %}selected{% endif %}>{{ s.nom }}</option>{% endfor %}
                     </select>
                 </label>
                 <div class="row g-3">
@@ -59,7 +65,10 @@
                             <option value="vendeur">Vendeur</option>
                             <option value="Financier">Financier</option>
                             <option value="Amagasinier">Amagasinier</option>
+                            {% if current_user.is_admin() %}
+                            <option value="admin_boutique" {% if cible %}selected{% endif %}>Administrateur de boutique</option>
                             <option value="admin">Administrateur de tout le réseau</option>
+                            {% endif %}
                         </select>
                     </div>
                     <div class="col-12 col-md-6">
@@ -115,14 +124,15 @@
                             <td>
                                 <span class="badge 
                                     {% if utilisateur.role == 'admin' %}bg-danger
+                                    {% elif utilisateur.is_admin_boutique() %}bg-primary
                                     {% elif utilisateur.role == 'Financier' %}bg-warning text-dark
                                     {% elif utilisateur.role == 'Amagasinier' %}bg-info
                                     {% else %}bg-secondary{% endif %}">
-                                    {{ utilisateur.role }}
+                                    {{ utilisateur.libelle_role }}
                                 </span>
                             </td>
                             <td class="d-none d-lg-table-cell">
-                                <button class="btn btn-info btn-sm btn-permissions" 
+                                {% if not utilisateur.gere_equipe() %}<button class="btn btn-info btn-sm btn-permissions"
                                         data-bs-toggle="modal" 
                                         data-bs-target="#modalModifierPermissions{{ utilisateur.id }}"
                                         data-bs-toggle="tooltip" 
@@ -136,7 +146,7 @@
                                             0
                                         {% endif %}
                                     </span>
-                                </button>
+                                </button>{% else %}<span class="text-muted">Selon le rôle</span>{% endif %}
                             </td>
                             <td class="d-none d-md-table-cell">
                                 {% if utilisateur.photo %}
@@ -155,14 +165,14 @@
                             <td>
                                 <div class="d-flex flex-wrap gap-1">
                                     <!-- Bouton permissions visible sur mobile -->
-                                    <button class="btn btn-info btn-sm d-lg-none" 
+                                    {% if not utilisateur.gere_equipe() %}<button class="btn btn-info btn-sm d-lg-none"
                                             data-bs-toggle="modal" 
                                             data-bs-target="#modalModifierPermissions{{ utilisateur.id }}"
                                             data-bs-toggle="tooltip" 
                                             data-bs-placement="top" 
                                             title="Permissions">
                                         <i class="fas fa-key"></i>
-                                    </button>
+                                    </button>{% endif %}
                                     
                                     <!-- Bouton modifier -->
                                     <button class="btn btn-warning btn-sm" 
@@ -242,8 +252,14 @@
                                 <option value="vendeur" {% if utilisateur.role == 'vendeur' %}selected{% endif %}>Vendeur</option>
                                 <option value="Financier" {% if utilisateur.role == 'Financier' %}selected{% endif %}>Financier</option>
                                 <option value="Amagasinier" {% if utilisateur.role == 'Amagasinier' %}selected{% endif %}>Amagasinier</option>
-                                <option value="admin" {% if utilisateur.role == 'admin' %}selected{% endif %}>Administrateur de tout le réseau</option>
+                                {% if current_user.is_admin() %}
+                                <option value="admin_boutique" {% if utilisateur.is_admin_boutique() %}selected{% endif %}>Administrateur de boutique</option>
+                                <option value="admin" {% if utilisateur.is_admin() %}selected{% endif %}>Administrateur de tout le réseau</option>
+                                {% endif %}
                             </select>
+                            {% if current_user.is_admin() %}
+                            <small class="text-muted">Le rôle d’administrateur de boutique limite le compte à {{ g.sites[utilisateur.boutique_id].nom }} et retire ses accès secondaires.</small>
+                            {% endif %}
                         </div>
                         <div class="col-12">
                             <label for="photo{{ utilisateur.id }}" class="form-label">Photo</label>
@@ -305,6 +321,7 @@
     </div>
 </div>
 
+{% if not utilisateur.gere_equipe() %}
 <!-- Modal pour modifier les permissions -->
 <div class="modal fade" id="modalModifierPermissions{{ utilisateur.id }}" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -344,6 +361,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endfor %}
 
 <!-- Script pour activer les tooltips -->

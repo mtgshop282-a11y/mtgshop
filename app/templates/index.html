@@ -201,7 +201,7 @@
                 {% if current_user.has_permission('voir_benefice') %}
                     {% set _ = liens.append(('/benefices', 'fa-chart-line', 'Bénéfices', 'Marges et résultat', 'kpi-4')) %}
                 {% endif %}
-                {% if current_user.has_permission('gestion_utilisateurs') %}
+                {% if current_user.gere_equipe() %}
                     {% set _ = liens.append(('/gestion_utilisateurs', 'fa-users-gear', 'Utilisateurs', 'Comptes et permissions', 'kpi-1')) %}
                 {% endif %}
                 {% for href, icon, titre, sous_titre, couleur in liens %}

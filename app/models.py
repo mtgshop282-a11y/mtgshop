@@ -57,6 +57,16 @@ class User(UserMixin, db.Model):
     def is_admin(self):
         return self.role == 'admin'
 
+    def is_admin_boutique(self):
+        return self.role == 'admin_boutique'
+
+    def gere_equipe(self):
+        return self.is_admin() or self.is_admin_boutique()
+
+    @property
+    def libelle_role(self):
+        return {'admin': 'Administrateur réseau', 'admin_boutique': 'Administrateur de boutique'}.get(self.role, self.role)
+
     # Anciennes orthographes encore présentes dans les permissions enregistrées en base
     PERMISSION_ALIASES = {
         'gestion_depenses_recurrentes': {'gestion_depenses_recurentes'},
@@ -65,6 +75,9 @@ class User(UserMixin, db.Model):
     def has_permission(self, permission):
         if self.is_admin():
             return True
+        if self.is_admin_boutique():
+            from .reseau import DROITS
+            return permission == 'gestion_utilisateurs' or permission in DROITS
         droits = getattr(self, '_droits_locaux', self.permissions) or []
         if permission in droits:
             return True

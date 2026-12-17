@@ -2246,35 +2246,54 @@ DEFAULT_ROLE_PERMISSIONS = {
 @permission_required('gestion_utilisateurs')
 def gestion_utilisateurs():
     from .models import Appareil, Affectation, Operation
-    from flask import g
-    if not current_user.is_admin():
-        flash("Accès refusé. Vous n'avez pas les permissions nécessaires.", 'danger')
-        return redirect(url_for('routes.index'))
+    from flask import abort
+    from .reseau import DROITS
+    if not current_user.gere_equipe():
+        abort(403)
 
-    all_permissions = [
-        'gestion_utilisateurs', 'gestion_produits', 'gestion_ventes', 'gestion_banque', 'gestion_caise', 
-        'gestion_depot', 'voir_stock_depot', 'voir_stock_boutique', 'voir_stock_globale', 'voir_benefice', 
-        'gestion_depenses_ordinaires', 'gestion_depenses_recurrentes', 'voir_historique_vente', 
-        'gestion_transactions_stock_boutique', 'gestion_livraisons'  # NOUVEAU
-    ]
+    reseau = current_user.is_admin()
+    equipe = User.query
+    roles = set(DEFAULT_ROLE_PERMISSIONS) | {'admin_boutique'}
+    if not reseau:
+        roles -= {'admin', 'admin_boutique'}
+        # Une réinitialisation de mot de passe toucherait aussi les autres sites.
+        equipe = equipe.filter(User.boutique_id == g.site_id, User.role.in_(roles),
+            ~db.session.query(Affectation).filter(Affectation.utilisateur_id == User.id).exists())
+    all_permissions = list(DROITS)
 
     if request.method == 'POST':
+        ajout = 'ajouter_utilisateur' in request.form
+        if ajout or 'modifier_utilisateur' in request.form:
+            role = request.form.get('role')
+            if role not in roles:
+                abort(403)
+            email = request.form.get('email', '').strip()
+            if not email or (ajout and not request.form.get('password')):
+                abort(400)
+            permissions = (all_permissions if role == 'admin_boutique'
+                           else DEFAULT_ROLE_PERMISSIONS[role])
+        if ajout:
+            principale = request.form.get('boutique_id', g.site_id, type=int)
+            if principale not in g.sites:
+                abort(403)
+        else:
+            user = equipe.filter(User.id == request.form.get('user_id', type=int)).with_for_update().first()
+            if user is None:
+                abort(403)
+            if 'modifier_permissions' in request.form and (
+                    user.gere_equipe() or set(request.form.getlist('permissions')) - set(all_permissions)):
+                abort(403)
+
         if 'ajouter_utilisateur' in request.form:
             try:
-                email = request.form['email']
                 password = request.form['password']
                 firstname = request.form['firstname']
                 lastname = request.form['lastname']
-                role = request.form['role']
                 photo = request.files.get('photo')
 
-                if User.query.filter_by(email=email).first():
+                if User.query.filter(func.lower(User.email) == email.lower()).first():
                     flash("Cet email est déjà enregistré.", 'danger')
                 else:
-                    permissions = DEFAULT_ROLE_PERMISSIONS.get(role, [])
-                    principale = request.form.get("boutique_id", g.site_id, type=int)
-                    if principale not in g.sites:
-                        raise ValueError("Boutique inconnue.")
                     new_user = User(
                         boutique_id=principale,
                         email=email,
@@ -2293,22 +2312,24 @@ def gestion_utilisateurs():
                     flash("Utilisateur ajouté avec succès!", 'success')
             except Exception as e:
                 db.session.rollback()
-                flash(f"Erreur lors de l'ajout de l'utilisateur: {str(e)}", 'danger')
+                flash(str(e) if isinstance(e, ValueError) else "Impossible d’enregistrer cette action.", 'danger')
 
         elif 'modifier_utilisateur' in request.form:
             try:
-                user_id = request.form['user_id']
-                user = User.query.get_or_404(user_id)
 
-                user.email = request.form['email']
+                if User.query.filter(func.lower(User.email) == email.lower(), User.id != user.id).first():
+                    raise ValueError("Cet email est déjà enregistré.")
+                user.email = email
                 user.firstname = request.form['firstname']
                 user.lastname = request.form['lastname']
                 if user.is_admin() and request.form['role'] != 'admin' and User.query.filter_by(role='admin').count() <= 1:
                     raise ValueError("Le dernier administrateur doit conserver son rôle.")
                 if user.id != current_user.id:
                     Appareil.query.filter_by(utilisateur_id=user.id).update({"revoque": True})
-                user.role = request.form['role']
-                user.permissions = DEFAULT_ROLE_PERMISSIONS.get(user.role, [])
+                if role == 'admin_boutique':
+                    Affectation.query.filter_by(utilisateur_id=user.id).delete()
+                user.role = role
+                user.permissions = permissions
 
                 if request.form['password']:
                     user.set_password(request.form['password'])
@@ -2323,12 +2344,10 @@ def gestion_utilisateurs():
                 flash("Utilisateur modifié avec succès!", 'success')
             except Exception as e:
                 db.session.rollback()
-                flash(f"Erreur lors de la modification de l'utilisateur: {str(e)}", 'danger')
+                flash(str(e) if isinstance(e, ValueError) else "Impossible d’enregistrer cette action.", 'danger')
 
         elif 'supprimer_utilisateur' in request.form:
             try:
-                user_id = request.form['user_id']
-                user = User.query.get_or_404(user_id)
 
                 if user.id == current_user.id:
                     raise ValueError("Vous ne pouvez pas supprimer votre propre compte.")
@@ -2346,24 +2365,25 @@ def gestion_utilisateurs():
                 flash("Utilisateur supprimé avec succès!", 'success')
             except Exception as e:
                 db.session.rollback()
-                flash(f"Erreur lors de la suppression de l'utilisateur: {str(e)}", 'danger')
+                flash(str(e) if isinstance(e, ValueError) else "Impossible d’enregistrer cette action.", 'danger')
 
         elif 'modifier_permissions' in request.form:
             try:
-                user_id = request.form['user_id']
-                user = User.query.get_or_404(user_id)
                 permissions = request.form.getlist('permissions')
                 user.permissions = permissions
                 db.session.commit()
                 flash("Permissions mises à jour avec succès!", 'success')
             except Exception as e:
                 db.session.rollback()
-                flash(f"Erreur lors de la mise à jour des permissions: {str(e)}", 'danger')
+                flash(str(e) if isinstance(e, ValueError) else "Impossible d’enregistrer cette action.", 'danger')
 
         return redirect(url_for('routes.gestion_utilisateurs'))
 
-    utilisateurs = User.query.all()
-    return render_template('gestion_utilisateurs.html', utilisateurs=utilisateurs, all_permissions=all_permissions)
+    utilisateurs = equipe.order_by(User.email).all()
+    cible = request.args.get("admin_boutique", type=int) if reseau else None
+    if cible is not None and cible not in g.sites:
+        abort(404)
+    return render_template('gestion_utilisateurs.html', utilisateurs=utilisateurs, all_permissions=all_permissions, cible=cible)
 
 # ==================== ROUTES DE PRODUITS EN ROUTE ====================
 

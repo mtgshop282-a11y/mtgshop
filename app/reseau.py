@@ -108,7 +108,10 @@ def choisir_site():
         g.poste = db.session.get(Appareil, session["poste"])
     sites = Boutique.query.order_by(Boutique.nom)
     acces = {}
-    if not current_user.is_admin():
+    if current_user.is_admin_boutique():
+        # Même une ancienne affectation ne doit pas étendre les droits locaux.
+        g.sites = {s.id:s for s in sites.filter_by(id=current_user.boutique_id)}
+    elif not current_user.is_admin():
         lignes = sites.add_columns(Affectation.droits).outerjoin(
             Affectation, (Affectation.boutique_id == Boutique.id) &
             (Affectation.utilisateur_id == current_user.id)
@@ -274,11 +277,14 @@ def creer():
 @administrateur
 def affecter_utilisateur():
     site = request.form.get("site", type=int)
-    user = User.query.get_or_404(request.form.get("utilisateur", type=int))
+    user = User.query.filter_by(id=request.form.get("utilisateur", type=int)).with_for_update().first_or_404()
     if site not in g.sites or user.is_admin():
         abort(400)
     acces = db.session.get(Affectation, (user.id,site))
     choix = request.form.get("choix")
+    if user.is_admin_boutique() and choix == "secondaire":
+        flash("Un administrateur de boutique ne peut être affecté qu’à un seul site.", "warning")
+        return retour()
     if choix == "principal":
         if acces:
             db.session.delete(acces)
