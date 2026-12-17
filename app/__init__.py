@@ -150,14 +150,16 @@ def create_app(*, verifier_schema_neon=False):
             if db.engine.dialect.name != "postgresql":
                 raise RuntimeError("PostgreSQL requis pour ce lancement.")
             from .models import RecuVente
-            RecuVente.__table__.create(db.engine, checkfirst=True)
             colonnes = set(db.session.execute(text(
                 "SELECT table_name, column_name FROM information_schema.columns "
                 "WHERE table_schema = current_schema()"
             )).tuples().all())
             attendues = {(t.name, c.name) for t in db.metadata.tables.values() for c in t.columns}
-            if not attendues.issubset(colonnes):
+            existantes = {c for c in attendues if c[0] != RecuVente.__tablename__}
+            if not existantes.issubset(colonnes):
                 raise RuntimeError("Schéma PostgreSQL incomplet. Vérifiez les migrations.")
+            db.session.remove()
+            RecuVente.__table__.create(db.engine, checkfirst=True)
         else:
             _migrer_schema()
             migrer_reseau()

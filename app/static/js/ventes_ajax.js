@@ -266,7 +266,7 @@ class PanierManager {
             }
             const data = await r.json();
             if (!data.success) throw new Error();
-            this.confirmerVente(cle, data);
+            this.confirmerVente(cle, data, true);
         } catch {
             this.afficherNotification('Confirmation indisponible. Vérifiez les factures avant de réessayer.', 'warning');
         } finally {
@@ -274,9 +274,15 @@ class PanierManager {
         }
     }
 
-    confirmerVente(cle, data) {
+    confirmerVente(cle, data, reprise = false) {
         if (localStorage.getItem(this.cleLocale) === cle) localStorage.removeItem(this.cleLocale);
-        this.chargerPanier();
+        if (reprise) {
+            this.chargerPanier();
+        } else {
+            this.panier = [];
+            this.total = 0;
+            this.mettreAJourInterface();
+        }
         this.afficherFacture(data);
         this.afficherNotification(data.message, 'success');
     }

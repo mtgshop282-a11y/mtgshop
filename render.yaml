@@ -11,7 +11,9 @@ services:
     runtime: python
     envVars:
       - key: PYTHON_VERSION
-        value: 3.11.9
+        value: 3.11.11
+      - key: MKM_NEON_EXISTANT
+        value: "1"
       - key: FLASK_ENV
         value: production
       # Clé des sessions : générée une fois par Render, ne change plus aux mises à jour
