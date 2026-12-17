@@ -1,0 +1,369 @@
+{% extends "layout.html" %}
+
+{% block title %}Stock global - MKM Shop{% endblock %}
+
+{% block content %}
+{# ---------- Calculs ---------- #}
+
+{% set ns = namespace(unites_mag=0, unites_dep=0, vente=0, ruptures=0, a_transferer=0, bas=0, en_route=0) %}
+{% for item in produits_avec_cout %}
+    {% set p = item.produit %}
+    {% set mag = p.quantite or 0 %}{% set dep = p.quantite_depot or 0 %}
+    {% set ns.unites_mag = ns.unites_mag + mag %}
+    {% set ns.unites_dep = ns.unites_dep + dep %}
+    {% set ns.vente = ns.vente + (mag + dep) * (p.prix or 0) %}
+    {% set ns.en_route = ns.en_route + (p.en_route or 0) %}
+    {% if mag + dep <= 0 %}{% set ns.ruptures = ns.ruptures + 1 %}
+    {% elif mag <= 0 and dep > 0 %}{% set ns.a_transferer = ns.a_transferer + 1 %}
+    {% elif mag <= p.seuil %}{% set ns.bas = ns.bas + 1 %}{% endif %}
+{% endfor %}
+{% set marge = ns.vente - cout_total_global %}
+{% set tries = produits_avec_cout|sort(attribute='cout_total', reverse=True) %}
+{% set top = tries[:10] %}
+{% set reste = (cout_total_global - (top|sum(attribute='cout_total'))) %}
+{% set max_barre = [top[0].cout_total if top else 0, reste]|max or 1 %}
+{% macro dollars(v) %}{{ "{:,.2f}".format(v or 0).replace(',', ' ') }} ${% endmacro %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <h2 class="mb-0"><i class="fas fa-boxes-stacked"></i> Stock global</h2>
+    <div class="d-flex gap-2">
+        <button type="button" id="exportCSV" class="btn btn-sm btn-outline-secondary"><i class="fas fa-file-csv me-1"></i> Exporter CSV</button>
+        <button type="button" id="printButton" class="btn btn-sm btn-outline-secondary"><i class="fas fa-print me-1"></i> Imprimer</button>
+    </div>
+</div>
+
+<!-- Indicateurs -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card kpi kpi-1 h-100"><div class="card-body">
+            <i class="fas fa-coins"></i><small>Valeur du stock (prix d'achat)</small>
+            <div class="kpi-value">{{ dollars(cout_total_global) }}</div>
+            <div class="small mt-1">{{ produits_avec_cout|length }} produits · {{ ns.unites_mag + ns.unites_dep }} unités</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-6 col-xl-3">
+        <div class="card kpi kpi-3 h-100"><div class="card-body">
+            <i class="fas fa-store"></i><small>En magasin</small>
+            <div class="kpi-value">{{ dollars(cout_global_magasin) }}</div>
+            <div class="small mt-1">{{ ns.unites_mag }} unités · {{ ((cout_global_magasin / cout_total_global * 100) if cout_total_global else 0)|round|int }} % de la valeur</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-6 col-xl-3">
+        <div class="card kpi kpi-2 h-100"><div class="card-body">
+            <i class="fas fa-warehouse"></i><small>Au dépôt</small>
+            <div class="kpi-value">{{ dollars(cout_global_depot) }}</div>
+            <div class="small mt-1">{{ ns.unites_dep }} unités{% if ns.en_route %} · {{ ns.en_route }} en route{% endif %}</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="card kpi kpi-4 h-100"><div class="card-body">
+            <i class="fas fa-tags"></i><small>Valeur de vente potentielle</small>
+            <div class="kpi-value">{{ dollars(ns.vente) }}</div>
+            <div class="small mt-1">Marge potentielle : <span class="fw-semibold {{ 'text-success' if marge >= 0 else 'text-danger' }}">{{ dollars(marge) }}</span></div>
+        </div></div>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- Classement par valeur -->
+    <div class="col-12 col-xl-7">
+        <div class="card h-100">
+            <div class="card-header">
+                <h5><i class="fas fa-chart-bar me-2"></i>Produits qui immobilisent le plus de valeur</h5>
+            </div>
+            <div class="card-body">
+                {% if top %}
+                <div class="classement" id="classement">
+                    {% for item in top %}
+                    {% set part = (item.cout_total / cout_total_global * 100) if cout_total_global else 0 %}
+                    <div class="barre-ligne" tabindex="0"
+                         data-nom="{{ item.produit.nom }}" data-valeur="{{ dollars(item.cout_total) }}"
+                         data-part="{{ '%.1f'|format(part) }}" data-unites="{{ (item.produit.quantite or 0) + (item.produit.quantite_depot or 0) }}">
+                        <span class="barre-nom text-truncate">{{ item.produit.nom }}</span>
+                        <span class="barre-piste"><span class="barre" style="width: {{ [item.cout_total / max_barre * 100, 0.8]|max }}%"></span></span>
+                        <span class="barre-valeur">{{ dollars(item.cout_total) }}</span>
+                    </div>
+                    {% endfor %}
+                    {% if reste > 0.005 %}
+                    <div class="barre-ligne autres" tabindex="0"
+                         data-nom="Autres produits ({{ produits_avec_cout|length - top|length }})" data-valeur="{{ dollars(reste) }}"
+                         data-part="{{ '%.1f'|format(reste / cout_total_global * 100 if cout_total_global else 0) }}" data-unites="">
+                        <span class="barre-nom text-truncate text-muted">Autres ({{ produits_avec_cout|length - top|length }})</span>
+                        <span class="barre-piste"><span class="barre" style="width: {{ [reste / max_barre * 100, 0.8]|max }}%"></span></span>
+                        <span class="barre-valeur text-muted">{{ dollars(reste) }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+                <p class="small text-muted mb-0 mt-3">
+                    Les 10 premiers produits représentent
+                    <strong>{{ ((top|sum(attribute='cout_total')) / cout_total_global * 100 if cout_total_global else 0)|round|int }} %</strong>
+                    de la valeur totale du stock.
+                </p>
+                {% else %}
+                <div class="empty-state"><i class="fas fa-box-open d-block"></i>Aucun produit en stock.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Points d'attention -->
+    <div class="col-12 col-xl-5">
+        <div class="card h-100">
+            <div class="card-header"><h5><i class="fas fa-bell me-2"></i>Points d'attention</h5></div>
+            <div class="list-group list-group-flush">
+                <button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-3 py-3" data-filtre-rapide="transfert">
+                    <span class="ql-icon d-inline-flex align-items-center justify-content-center rounded-3" style="width:38px;height:38px;background:var(--mkm-info-soft);color:var(--mkm-info)"><i class="fas fa-right-left"></i></span>
+                    <span class="flex-grow-1">
+                        <span class="fw-semibold d-block">À transférer en boutique</span>
+                        <span class="small text-muted">Épuisés en magasin mais disponibles au dépôt</span>
+                    </span>
+                    <span class="badge {{ 'bg-info' if ns.a_transferer else 'bg-secondary' }} fs-6">{{ ns.a_transferer }}</span>
+                </button>
+                <button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-3 py-3" data-filtre-rapide="bas">
+                    <span class="ql-icon d-inline-flex align-items-center justify-content-center rounded-3" style="width:38px;height:38px;background:var(--mkm-warning-soft);color:var(--mkm-warning)"><i class="fas fa-triangle-exclamation"></i></span>
+                    <span class="flex-grow-1">
+                        <span class="fw-semibold d-block">Stock boutique bas</span>
+                        <span class="small text-muted">Seuil du produit atteint en magasin</span>
+                    </span>
+                    <span class="badge {{ 'bg-warning' if ns.bas else 'bg-secondary' }} fs-6">{{ ns.bas }}</span>
+                </button>
+                <button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-3 py-3" data-filtre-rapide="rupture">
+                    <span class="ql-icon d-inline-flex align-items-center justify-content-center rounded-3" style="width:38px;height:38px;background:var(--mkm-danger-soft);color:var(--mkm-danger)"><i class="fas fa-ban"></i></span>
+                    <span class="flex-grow-1">
+                        <span class="fw-semibold d-block">En rupture totale</span>
+                        <span class="small text-muted">Plus aucune unité, ni en magasin ni au dépôt</span>
+                    </span>
+                    <span class="badge {{ 'bg-danger' if ns.ruptures else 'bg-secondary' }} fs-6">{{ ns.ruptures }}</span>
+                </button>
+            </div>
+            <div class="card-footer small text-muted">Cliquez sur une ligne pour filtrer le tableau.</div>
+        </div>
+    </div>
+</div>
+
+<!-- Tableau détaillé -->
+<div class="card" id="carteTableau">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5><i class="fas fa-list me-2"></i>Détail par produit <span class="badge bg-secondary ms-1" id="compteur">{{ produits_avec_cout|length }}</span></h5>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <div class="input-group input-group-sm" style="width: 220px;">
+                <span class="input-group-text"><i class="fas fa-search"></i></span>
+                <input type="text" id="recherche" class="form-control" placeholder="Rechercher un produit…">
+            </div>
+            <select id="filtre" class="form-select form-select-sm" style="width: auto;" aria-label="Filtrer">
+                <option value="">Tous les produits</option>
+                <option value="transfert">À transférer en boutique</option>
+                <option value="bas">Stock boutique bas</option>
+                <option value="rupture">En rupture totale</option>
+                <option value="depot">Présents au dépôt</option>
+            </select>
+            <select id="tri" class="form-select form-select-sm" style="width: auto;" aria-label="Trier">
+                <option value="valeur">Valeur décroissante</option>
+                <option value="nom">Nom (A → Z)</option>
+                <option value="total">Quantité totale</option>
+                <option value="magasin">Quantité magasin</option>
+                <option value="depot">Quantité dépôt</option>
+            </select>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover" id="stockTable">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th class="text-end">Magasin</th>
+                    <th class="text-end">Dépôt</th>
+                    <th class="text-end">Total</th>
+                    <th class="text-end">Coût unitaire</th>
+                    <th class="text-end">Valeur</th>
+                    <th class="text-end">Part</th>
+                </tr>
+            </thead>
+            <tbody id="corps">
+                {% for item in tries %}
+                {% set p = item.produit %}
+                {% set mag = p.quantite or 0 %}{% set dep = p.quantite_depot or 0 %}
+                {% set etat = 'rupture' if mag + dep <= 0 else ('transfert' if mag <= 0 else ('bas' if mag <= p.seuil else 'ok')) %}
+                <tr data-nom="{{ p.nom|lower }}" data-etat="{{ etat }}" data-mag="{{ mag }}" data-dep="{{ dep }}"
+                    data-valeur="{{ item.cout_total }}" data-cout="{{ p.prix_achat or 0 }}">
+                    <td>
+                        <div class="fw-semibold">{{ p.nom }}</div>
+                        {% if etat == 'rupture' %}<span class="badge bg-danger">Rupture</span>
+                        {% elif etat == 'transfert' %}<span class="badge bg-info">À transférer</span>
+                        {% elif etat == 'bas' %}<span class="badge bg-warning">Stock bas</span>{% endif %}
+                        {% if p.en_route %}<span class="badge bg-secondary"><i class="fas fa-truck-fast me-1"></i>{{ p.en_route }} en route</span>{% endif %}
+                    </td>
+                    <td class="text-end {{ 'text-danger fw-semibold' if mag <= 0 else '' }}">{{ mag }}</td>
+                    <td class="text-end text-muted">{{ dep }}</td>
+                    <td class="text-end fw-semibold">{{ mag + dep }}</td>
+                    <td class="text-end">{{ "%.2f"|format(p.prix_achat or 0) }} $</td>
+                    <td class="text-end fw-semibold">{{ "%.2f"|format(item.cout_total or 0) }} $</td>
+                    <td class="text-end text-muted">{{ '%.1f'|format((item.cout_total / cout_total_global * 100) if cout_total_global else 0) }} %</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td>Total <span class="text-muted fw-normal" id="libelleTotal">(tous les produits)</span></td>
+                    <td class="text-end" id="totMag">{{ ns.unites_mag }}</td>
+                    <td class="text-end" id="totDep">{{ ns.unites_dep }}</td>
+                    <td class="text-end" id="totUnites">{{ ns.unites_mag + ns.unites_dep }}</td>
+                    <td></td>
+                    <td class="text-end" id="totValeur">{{ "%.2f"|format(cout_total_global) }} $</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <div id="aucun" class="empty-state" style="display: none;"><i class="fas fa-magnifying-glass d-block"></i>Aucun produit ne correspond à ces critères.</div>
+</div>
+
+<!-- Info-bulle du classement -->
+<div id="infobulle" class="infobulle" role="tooltip" hidden></div>
+
+<style>
+    .classement { display: grid; gap: .55rem; }
+    .barre-ligne {
+        display: grid;
+        grid-template-columns: minmax(90px, 32%) 1fr auto;
+        align-items: center;
+        gap: .75rem;
+        padding: .2rem .35rem;
+        margin: 0 -.35rem;
+        border-radius: 6px;
+        outline: none;
+        cursor: default;
+    }
+    .barre-ligne:hover, .barre-ligne:focus-visible { background: var(--mkm-surface-2); }
+    .barre-nom { font-size: .85rem; font-weight: 500; }
+    .barre-piste { position: relative; height: 12px; }
+    .barre {
+        position: absolute; inset: 0 auto 0 0;
+        background: var(--mkm-primary);
+        border-radius: 0 4px 4px 0;   /* extrémité arrondie, ancrée à gauche */
+    }
+    .barre-ligne.autres .barre { background: #64748b; }  /* neutre : reste du stock, étiqueté en clair */
+    .barre-ligne:hover .barre, .barre-ligne:focus-visible .barre { filter: brightness(1.1); }
+    .barre-valeur { font-size: .82rem; font-weight: 600; color: var(--mkm-text); font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+    #stockTable td, #stockTable th { font-variant-numeric: tabular-nums; }
+    #stockTable td .badge { font-size: .68rem; margin-top: .2rem; }
+    .infobulle {
+        position: fixed; z-index: 1080; pointer-events: none;
+        background: #0f172a; color: #fff; border-radius: 8px;
+        padding: .5rem .7rem; font-size: .8rem; line-height: 1.35;
+        box-shadow: var(--mkm-shadow-lg); max-width: 260px;
+    }
+    .infobulle strong { display: block; margin-bottom: .15rem; }
+    .infobulle .ligne { color: #cbd5e1; }
+    @media (max-width: 575.98px) {
+        .barre-ligne { grid-template-columns: 1fr auto; }
+        .barre-piste { grid-column: 1 / -1; order: 3; }
+    }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const corps = document.getElementById('corps');
+    const lignes = Array.from(corps.querySelectorAll('tr'));
+    const recherche = document.getElementById('recherche');
+    const filtre = document.getElementById('filtre');
+    const tri = document.getElementById('tri');
+    // Même format que le serveur : 1 234.50
+    const fmt = n => n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+    function visibles() { return lignes.filter(r => r.style.display !== 'none'); }
+
+    function maj() {
+        const q = recherche.value.toLowerCase().trim();
+        const f = filtre.value;
+        let mag = 0, dep = 0, val = 0, n = 0;
+        lignes.forEach(r => {
+            const ok = r.dataset.nom.includes(q)
+                && (!f || (f === 'depot' ? Number(r.dataset.dep) > 0 : r.dataset.etat === f));
+            r.style.display = ok ? '' : 'none';
+            if (ok) { n++; mag += Number(r.dataset.mag); dep += Number(r.dataset.dep); val += Number(r.dataset.valeur); }
+        });
+        const ordre = {
+            valeur: (a, b) => b.dataset.valeur - a.dataset.valeur,
+            nom: (a, b) => a.dataset.nom.localeCompare(b.dataset.nom),
+            total: (a, b) => (Number(b.dataset.mag) + Number(b.dataset.dep)) - (Number(a.dataset.mag) + Number(a.dataset.dep)),
+            magasin: (a, b) => b.dataset.mag - a.dataset.mag,
+            depot: (a, b) => b.dataset.dep - a.dataset.dep,
+        }[tri.value];
+        lignes.slice().sort(ordre).forEach(r => corps.appendChild(r));
+        document.getElementById('compteur').textContent = n;
+        document.getElementById('totMag').textContent = mag;
+        document.getElementById('totDep').textContent = dep;
+        document.getElementById('totUnites').textContent = mag + dep;
+        document.getElementById('totValeur').textContent = fmt(val) + ' $';
+        document.getElementById('libelleTotal').textContent = (q || f) ? `(${n} produit${n > 1 ? 's' : ''} affiché${n > 1 ? 's' : ''})` : '(tous les produits)';
+        document.getElementById('aucun').style.display = n ? 'none' : 'block';
+    }
+    recherche.addEventListener('input', maj);
+    filtre.addEventListener('change', maj);
+    tri.addEventListener('change', maj);
+
+    // Raccourcis depuis « Points d'attention »
+    document.querySelectorAll('[data-filtre-rapide]').forEach(b => b.addEventListener('click', () => {
+        filtre.value = b.dataset.filtreRapide;
+        recherche.value = '';
+        maj();
+        document.getElementById('carteTableau').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+
+    // Info-bulle du classement (souris et clavier)
+    const bulle = document.getElementById('infobulle');
+    function montrer(el, x, y) {
+        bulle.innerHTML = '';
+        const titre = document.createElement('strong'); titre.textContent = el.dataset.nom; bulle.appendChild(titre);
+        const l1 = document.createElement('div'); l1.className = 'ligne'; l1.textContent = `Valeur : ${el.dataset.valeur}`; bulle.appendChild(l1);
+        const l2 = document.createElement('div'); l2.className = 'ligne'; l2.textContent = `Part du stock : ${el.dataset.part.replace('.', ',')} %`; bulle.appendChild(l2);
+        if (el.dataset.unites) { const l3 = document.createElement('div'); l3.className = 'ligne'; l3.textContent = `Unités : ${el.dataset.unites}`; bulle.appendChild(l3); }
+        bulle.hidden = false;
+        const w = bulle.offsetWidth, h = bulle.offsetHeight;
+        bulle.style.left = Math.min(x + 14, window.innerWidth - w - 8) + 'px';
+        bulle.style.top = Math.max(8, y - h - 10) + 'px';
+    }
+    document.querySelectorAll('.barre-ligne').forEach(el => {
+        el.addEventListener('mousemove', e => montrer(el, e.clientX, e.clientY));
+        el.addEventListener('mouseleave', () => bulle.hidden = true);
+        el.addEventListener('focus', () => { const r = el.getBoundingClientRect(); montrer(el, r.left + r.width / 2, r.top); });
+        el.addEventListener('blur', () => bulle.hidden = true);
+    });
+
+    // Export CSV des lignes affichées
+    const cellules = r => Array.from(r.cells).map(c => c.querySelector('.fw-semibold') && c.cellIndex === 0
+        ? c.querySelector('.fw-semibold').textContent.trim() : c.textContent.trim().replace(/\s+/g, ' '));
+    document.getElementById('exportCSV').addEventListener('click', () => {
+        const entetes = ['Produit', 'Magasin', 'Dépôt', 'Total', 'Coût unitaire ($)', 'Valeur ($)', 'Part (%)'];
+        const donnees = visibles().map(r => cellules(r).map(v => v.replace(/ ?[$%]$/, '')));
+        const csv = [entetes, ...donnees].map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+        const lien = document.createElement('a');
+        lien.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+        lien.download = `stock_global_${new Date().toISOString().slice(0, 10)}.csv`;
+        lien.click();
+        URL.revokeObjectURL(lien.href);
+    });
+
+    // Impression des lignes affichées
+    const echapper = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    document.getElementById('printButton').addEventListener('click', () => {
+        const corpsImpr = visibles().map(r => `<tr>${cellules(r).map(v => `<td>${echapper(v)}</td>`).join('')}</tr>`).join('');
+        const pied = Array.from(document.querySelector('#stockTable tfoot tr').cells).map(c => `<td><strong>${echapper(c.textContent.trim())}</strong></td>`).join('');
+        const w = window.open('', '', 'height=700,width=950');
+        w.document.write(`<html><head><title>Stock global</title><style>
+            body{font-family:Arial,sans-serif;margin:24px;color:#0f172a} h1{font-size:20px;margin:0} h2{font-size:15px;color:#475569;font-weight:normal;margin:4px 0 16px}
+            p{font-size:12px;color:#64748b;margin:2px 0} table{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}
+            th,td{border:1px solid #e2e8f0;padding:6px 8px;text-align:right} th:first-child,td:first-child{text-align:left} th{background:#f1f5f9}
+            </style></head><body><h1>MKM Shop</h1><h2>Stock global</h2>
+            <p>Imprimé le ${new Date().toLocaleString('fr-FR')}</p>
+            <table><thead><tr><th>Produit</th><th>Magasin</th><th>Dépôt</th><th>Total</th><th>Coût unitaire</th><th>Valeur</th><th>Part</th></tr></thead>
+            <tbody>${corpsImpr}</tbody><tfoot><tr>${pied}</tr></tfoot></table></body></html>`);
+        w.document.close();
+        w.print();
+    });
+});
+</script>
+{% endblock %}

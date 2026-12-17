@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: mtgshop-francfort
+    region: frankfurt
+    branch: codex/francfort-mkm
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120 run:app"
+    healthCheckPath: /sante
+    autoDeployTrigger: "off"
+    runtime: python
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: FLASK_ENV
+        value: production
+      # Clé des sessions : générée une fois par Render, ne change plus aux mises à jour
+      - key: SECRET_KEY
+        generateValue: true
+      # Adresse de la base Neon (postgresql://...) : à coller dans le tableau de bord Render
+      - key: DATABASE_URL
+        sync: false

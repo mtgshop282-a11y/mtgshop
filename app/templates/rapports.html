@@ -1,0 +1,77 @@
+{% extends 'layout.html' %}
+{% block title %}Rapports financiers{% endblock %}
+{% macro argent(v) %}{{ '{:,.2f}'.format(v).replace(',', ' ') }} $ {% endmacro %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-3">
+<div><h2 class="mb-1"><i class="fas fa-chart-column"></i> Rapports financiers</h2><div class="text-muted">{{ titre }} · USD</div></div>
+<div class="d-flex gap-2">
+{% for fmt, icone in [('xlsx','excel'), ('pdf','pdf')] %}
+<a class="btn btn-outline-primary" data-no-loading href="{{ url_for('finance.rapports', debut=debut, fin=fin, format=fmt) }}"><i class="fas fa-file-{{ icone }} me-1"></i>{{ icone|capitalize if fmt=='xlsx' else 'PDF' }}</a>
+{% endfor %}
+</div></div>
+<form class="card card-body mb-3" method="get">
+<div class="d-flex flex-wrap gap-2 align-items-end">
+<label class="flex-grow-1">Du<input class="form-control" type="date" name="debut" value="{{ debut }}" required></label>
+<label class="flex-grow-1">Au<input class="form-control" type="date" name="fin" value="{{ fin }}" required></label>
+<button class="btn btn-primary">Afficher</button>
+<a class="btn btn-outline-secondary" href="?debut={{ aujourd }}&fin={{ aujourd }}">Aujourd’hui</a>
+<a class="btn btn-outline-secondary" href="/finance/rapports">Ce mois</a>
+<a class="btn btn-outline-secondary" href="?debut={{ aujourd.replace(month=1,day=1) }}&fin={{ aujourd }}">Cette année</a>
+</div>
+</form>
+<div class="row g-3">
+{% for nom, montant, precedent, delta in indicateurs %}
+<div class="col-12 col-sm-6 col-xl-3"><section class="card kpi kpi-{{ loop.index }} h-100"><div class="card-body">
+<small>{{ nom }}</small><div class="kpi-value text-break">{{ argent(montant) }}</div>
+<span class="small text-muted">{{ '+' if delta>0 }}{{ argent(delta) }} sur la période précédente</span>
+</div></section></div>
+{% endfor %}
+</div>
+<p class="text-muted small my-3">Comparaison avec les {{ (fin-debut).days+1 }} jours précédents, à partir du {{ avant.strftime('%d/%m/%Y') }}. Les ventes incluent le crédit et excluent les factures annulées. Le résultat déduit le coût des produits vendus et les dépenses saisies. Les créances affichent le solde actuel des factures de la période.</p>
+<section class="card card-body mb-3">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+<h5 class="mb-0">Évolution des ventes et du résultat</h5>
+<small><i class="fas fa-square text-primary"></i> Ventes
+<i class="fas fa-square text-success ms-2"></i> Gain
+<i class="fas fa-square text-danger ms-2"></i> Perte</small>
+</div>
+{% if graphe|selectattr('1')|list or graphe|selectattr('2')|list %}
+<div class="d-flex align-items-end gap-2 overflow-auto" role="group" aria-label="Montants absolus en dollars. Détail dans le tableau quotidien.">
+{% for jour, ca, net, hca, hnet in graphe %}
+<div class="flex-fill text-center" style="min-width:46px" tabindex="0" title="{{ jour }} · Ventes {{ argent(ca) }} · Résultat {{ argent(net) }}">
+<div class="d-flex justify-content-center gap-1 align-items-end border-bottom" style="height:145px">
+<div class="bg-primary rounded-top" style="width:32%;max-width:36px;height:{{ hca }}%"></div>
+<div class="bg-{{ 'danger' if net < 0 else 'success' }} rounded-top" style="width:32%;max-width:36px;height:{{ hnet }}%"></div>
+</div><small class="text-muted">{{ jour }}</small>
+</div>
+{% endfor %}</div>
+{% else %}<p class="text-muted mb-0">Aucune vente ni dépense enregistrée sur cette période.</p>{% endif %}
+</section>
+{% for nom, entetes, lignes in sections %}
+{% set param = 'p' ~ loop.index %}
+{% set pages = (lignes|length + 49) // 50 %}
+{% set page = [pages, [1, request.args.get(param, 1, type=int)]|max]|min %}
+<details id="{{ param }}" class="card mb-3" {% if param in request.args or nom in ('Synthèse','Trésorerie','Produits') %}open{% endif %}>
+<summary class="card-header" style="cursor:pointer;display:list-item;list-style-position:inside"><strong>{{ nom }}</strong> <span class="badge bg-secondary ms-2">{{ lignes|length }}</span></summary>
+{% if nom=='Trésorerie' %}<p class="small text-muted mx-3 mt-3">Le net factures regroupe les règlements liés aux factures, moins les remboursements. Les transferts internes figurent dans les entrées et sorties.</p>{% endif %}
+{% if lignes %}
+<div class="table-responsive" style="max-height:440px">
+<table class="table align-middle mb-0"><thead class="sticky-top"><tr>{% for h in entetes %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>{% for ligne in lignes[(page-1)*50:page*50] %}<tr>
+{% for v in ligne %}
+<td class="{{ 'text-danger' if v is number and v < 0 else '' }}">
+{% if v is number and entetes[loop.index0] not in ('N°','Facture','Nombre','Factures','Unités') %}{{ argent(v) }}
+{% elif v.strftime is defined %}{{ v.strftime('%d/%m/%Y %H:%M' if v.hour is defined else '%d/%m/%Y') }}
+{% else %}{{ v }}{% endif %}
+</td>
+{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% if pages>1 %}
+<nav class="d-flex align-items-center gap-2 p-2">
+{% if page>1 %}<a class="btn btn-outline-primary btn-sm" href="?debut={{ debut }}&amp;fin={{ fin }}&amp;{{ param }}={{ page-1 }}#{{ param }}">Précédente</a>{% endif %}
+<span>Page {{ page }} sur {{ pages }}</span>
+{% if page<pages %}<a class="btn btn-outline-primary btn-sm" href="?debut={{ debut }}&amp;fin={{ fin }}&amp;{{ param }}={{ page+1 }}#{{ param }}">Suivante</a>{% endif %}
+</nav>{% endif %}
+{% else %}<p class="text-muted p-3 mb-0">Aucune opération sur cette période.</p>{% endif %}
+</details>
+{% endfor %}
+{% endblock %}

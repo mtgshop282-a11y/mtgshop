@@ -1,0 +1,288 @@
+{% extends "layout.html" %}
+
+{% block title %}Tableau de bord - MKM Shop{% endblock %}
+
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flash-stack">
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer"></button>
+            </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+{% endwith %}
+
+<!-- Bannière d'accueil -->
+<div class="welcome mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <h1><span id="salutation">Bonjour</span>{% if current_user.firstname %}, {{ current_user.firstname }}{% endif %}</h1>
+            <p>Voici un aperçu de l'activité de votre boutique aujourd'hui.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            {% if current_user.has_permission('gestion_ventes') %}
+                <a href="/ventes" class="btn btn-light"><i class="fas fa-plus me-1"></i> Nouvelle vente</a>
+            {% endif %}
+            {% if current_user.has_permission('voir_historique_vente') %}
+                <a href="/factures" class="btn btn-ghost"><i class="fas fa-file-invoice me-1"></i> Factures</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% if d.disponibles is defined and d.total_produits %}
+<section class="card mb-4" aria-label="Disponibilité en magasin">
+    <div class="card-body d-flex flex-wrap align-items-center gap-3">
+        <div class="flex-grow-1">
+            <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                <strong>Disponibilité en magasin</strong>
+                <span>{{ d.disponibles }} / {{ d.total_produits }} références en stock</span>
+            </div>
+            <div class="progress mb-2" style="height:8px" role="progressbar" aria-label="Références en stock"
+                 aria-valuenow="{{ d.disponibles }}" aria-valuemin="0" aria-valuemax="{{ d.total_produits }}">
+                <div class="progress-bar bg-success" style="width:{{ 100 * d.disponibles / d.total_produits }}%"></div>
+            </div>
+            <small class="text-muted">{{ d.total_produits - d.disponibles }} sans stock en magasin · Dépôt exclu</small>
+        </div>
+        {% if current_user.has_permission('gestion_produits') %}
+        <a class="btn btn-primary" href="{{ url_for('routes.entrees_sorties') }}"><i class="fas fa-boxes-stacked me-2"></i>Gérer les entrées et sorties</a>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Indicateurs -->
+<div class="row g-3 mb-4">
+    {% if d.ventes_jour is defined %}
+    <div class="col-6 col-lg-4">
+        <div class="card kpi kpi-1 h-100">
+            <div class="card-body">
+                <i class="fas fa-cash-register"></i>
+                <small>Ventes du jour</small>
+                <div class="kpi-value">{{ "{:,.2f}".format(d.ca_jour).replace(',', ' ') }} $</div>
+                <div class="small mt-1">{{ d.ventes_jour }} facture{{ 's' if d.ventes_jour > 1 }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-4">
+        <div class="card kpi kpi-4 h-100">
+            <div class="card-body">
+                <i class="fas fa-calendar"></i>
+                <small>Chiffre d'affaires du mois</small>
+                <div class="kpi-value">{{ "{:,.2f}".format(d.ca_mois).replace(',', ' ') }} $</div>
+                <div class="small mt-1">{{ d.ventes_mois }} facture{{ 's' if d.ventes_mois > 1 }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-4">
+        <a href="/factures_credit" class="card kpi kpi-6 h-100 text-reset">
+            <div class="card-body">
+                <i class="fas fa-hand-holding-dollar"></i>
+                <small>Crédits à encaisser</small>
+                <div class="kpi-value">{{ "{:,.2f}".format(d.credit_total).replace(',', ' ') }} $</div>
+                <div class="small mt-1">{{ d.credit_factures }} facture{{ 's' if d.credit_factures > 1 }} en attente</div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    {% if d.stock_bas_count is defined %}
+    <div class="col-6 col-lg-4">
+        <a href="/stock_boutique" class="card kpi kpi-5 h-100 text-reset">
+            <div class="card-body">
+                <i class="fas fa-triangle-exclamation"></i>
+                <small>Stock boutique bas</small>
+                <div class="kpi-value">{{ d.stock_bas_count }}</div>
+                <div class="small mt-1">produit{{ 's' if d.stock_bas_count > 1 }} au seuil ou en dessous</div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    {% if d.livraisons_attente is defined %}
+    <div class="col-6 col-lg-4">
+        <a href="/gestion_livraisons" class="card kpi kpi-3 h-100 text-reset">
+            <div class="card-body">
+                <i class="fas fa-truck"></i>
+                <small>Livraisons à préparer</small>
+                <div class="kpi-value">{{ d.livraisons_attente }}</div>
+                <div class="small mt-1">en attente ou en préparation</div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    <div class="col-6 col-lg-4">
+        <div class="card kpi kpi-2 h-100">
+            <div class="card-body">
+                <i class="fas fa-cubes"></i>
+                <small>Produits au catalogue</small>
+                <div class="kpi-value">{{ d.total_produits }}</div>
+                <div class="small mt-1">références actives</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Colonne principale -->
+    <div class="col-12 col-xl-8 d-flex flex-column gap-4">
+        {% if d.dernieres_factures is defined %}
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="fas fa-file-invoice text-primary me-2"></i>Dernières ventes</h5>
+                {% if current_user.has_permission('voir_historique_vente') %}
+                <a href="/factures" class="btn btn-sm btn-outline-secondary">Tout voir</a>
+                {% endif %}
+            </div>
+            {% if d.dernieres_factures %}
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr><th>N°</th><th>Client</th><th>Date</th><th>Paiement</th><th class="text-end">Montant</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for f in d.dernieres_factures %}
+                        <tr>
+                            <td><a href="{{ url_for('routes.details_facture', id=f.id) }}" target="_blank" class="fw-semibold">#{{ f.id }}</a></td>
+                            <td>{{ f.nom_client }}</td>
+                            <td class="text-muted">{{ f.date_facture.strftime('%d/%m/%Y %H:%M') if f.date_facture }}</td>
+                            <td>
+                                {% if f.montant_credit and f.montant_credit > 0 %}
+                                    <span class="badge bg-warning">Crédit · reste {{ "%.2f"|format(f.montant_credit) }} $</span>
+                                {% elif f.a_ete_en_credit %}
+                                    <span class="badge bg-success">Crédit soldé</span>
+                                {% else %}
+                                    <span class="badge bg-primary">Comptant</span>
+                                {% endif %}
+                                {% if f.type_livraison == 'depot' %}<span class="badge bg-secondary ms-1"><i class="fas fa-warehouse me-1"></i>Dépôt</span>{% endif %}
+                            </td>
+                            <td class="text-end fw-semibold">{{ "%.2f"|format(f.montant_total) }} $</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="empty-state"><i class="fas fa-receipt d-block"></i>Aucune vente enregistrée pour le moment.</div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Accès rapides -->
+        <div>
+            <h3 class="section-title">Accès rapides</h3>
+            <div class="row g-3">
+                {% set liens = [] %}
+                {% if current_user.has_permission('gestion_ventes') %}
+                    {% set _ = liens.append(('/ventes', 'fa-cash-register', 'Nouvelle vente', 'Panier et facturation', 'kpi-1')) %}
+                    {% set _ = liens.append(('/gestion_clients', 'fa-user-group', 'Clients fidèles', 'Comptes et historique', 'kpi-2')) %}
+                {% endif %}
+                {% if current_user.has_permission('gestion_produits') %}
+                    {% set _ = liens.append(('/gestion_produits', 'fa-cubes', 'Produits', 'Catalogue et prix', 'kpi-4')) %}
+                    {% set _ = liens.append(('/entrees_sorties', 'fa-right-left', 'Entrées / sorties', 'Mouvements boutique', 'kpi-3')) %}
+                {% endif %}
+                {% if current_user.has_permission('gestion_depot') %}
+                    {% set _ = liens.append(('/gestion_livraisons', 'fa-truck', 'Livraisons', 'Commandes du dépôt', 'kpi-3')) %}
+                {% endif %}
+                {% if current_user.has_permission('gestion_caise') %}
+                    {% set _ = liens.append(('/gestion_caisse', 'fa-wallet', 'Caisse', 'Entrées et sorties d\'argent', 'kpi-5')) %}
+                {% endif %}
+                {% if current_user.has_permission('gestion_banque') %}
+                    {% set _ = liens.append(('/gestion_compte_bancaire', 'fa-university', 'Banque', 'Dépôts et retraits', 'kpi-2')) %}
+                {% endif %}
+                {% if current_user.has_permission('gestion_depenses_ordinaires') %}
+                    {% set _ = liens.append(('/depenses_ordinaires', 'fa-receipt', 'Dépenses', 'Charges courantes', 'kpi-6')) %}
+                {% endif %}
+                {% if current_user.has_permission('voir_benefice') %}
+                    {% set _ = liens.append(('/benefices', 'fa-chart-line', 'Bénéfices', 'Marges et résultat', 'kpi-4')) %}
+                {% endif %}
+                {% if current_user.has_permission('gestion_utilisateurs') %}
+                    {% set _ = liens.append(('/gestion_utilisateurs', 'fa-users-gear', 'Utilisateurs', 'Comptes et permissions', 'kpi-1')) %}
+                {% endif %}
+                {% for href, icon, titre, sous_titre, couleur in liens %}
+                <div class="col-12 col-sm-6 col-lg-4">
+                    <a href="{{ href }}" class="quick-link {{ couleur }}">
+                        <span class="ql-icon"><i class="fas {{ icon }}"></i></span>
+                        <span>
+                            <span class="ql-title d-block">{{ titre }}</span>
+                            <span class="ql-sub">{{ sous_titre }}</span>
+                        </span>
+                        <i class="fas fa-chevron-right ql-arrow"></i>
+                    </a>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Colonne latérale -->
+    <div class="col-12 col-xl-4 d-flex flex-column gap-4">
+        {% if d.stock_bas is defined %}
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="fas fa-triangle-exclamation text-warning me-2"></i>Stock boutique bas</h5>
+                <a href="/stock_global" class="btn btn-sm btn-outline-secondary">Stock</a>
+            </div>
+            {% if d.stock_bas %}
+            <ul class="list-group list-group-flush">
+                {% for p in d.stock_bas %}
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <div class="text-truncate">
+                        <div class="fw-semibold text-truncate">{{ p.nom }}</div>
+                        <div class="small text-muted">Dépôt : {{ p.quantite_depot or 0 }}</div>
+                    </div>
+                    <span class="badge {{ 'bg-danger' if p.quantite <= 0 else 'bg-warning' }}">{{ p.quantite }} en boutique</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="empty-state"><i class="fas fa-circle-check d-block text-success"></i>Tous les produits sont bien approvisionnés.</div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-clock-rotate-left text-primary me-2"></i>Derniers mouvements de stock</h5>
+            </div>
+            {% if transactions %}
+            <ul class="list-group list-group-flush">
+                {% for t in transactions %}
+                <li class="list-group-item d-flex align-items-center gap-3">
+                    <span class="ql-icon flex-none d-inline-flex align-items-center justify-content-center rounded-3"
+                          style="width:34px;height:34px;background:{{ 'var(--mkm-success-soft)' if t.type == 'entree' else 'var(--mkm-danger-soft)' }};color:{{ 'var(--mkm-success)' if t.type == 'entree' else 'var(--mkm-danger)' }}">
+                        <i class="fas {{ 'fa-arrow-down' if t.type == 'entree' else 'fa-arrow-up' }}"></i>
+                    </span>
+                    <div class="flex-grow-1 text-truncate">
+                        <div class="fw-semibold text-truncate">{{ t.produit.nom if t.produit else 'Produit supprimé' }}</div>
+                        <div class="small text-muted text-truncate">{{ t.description or ('Entrée' if t.type == 'entree' else 'Sortie') }}</div>
+                    </div>
+                    <div class="text-end">
+                        <div class="fw-semibold {{ 'text-success' if t.type == 'entree' else 'text-danger' }}">{{ '+' if t.type == 'entree' else '−' }}{{ t.quantite }}</div>
+                        <div class="small text-muted">{{ t.date_transaction.strftime('%d/%m %H:%M') if t.date_transaction }}</div>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="empty-state"><i class="fas fa-box-open d-block"></i>Aucun mouvement récent.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const h = new Date().getHours();
+        const el = document.getElementById('salutation');
+        if (el) el.textContent = h < 12 ? 'Bonjour' : (h < 18 ? 'Bon après-midi' : 'Bonsoir');
+    })();
+</script>
+{% endblock %}

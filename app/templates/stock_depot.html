@@ -1,0 +1,11 @@
+{% extends "layout.html" %}
+
+{% block title %}Stock dépôt - MKM Shop{% endblock %}
+
+{% block content %}
+    {% set s_titre = "Stock au dépôt" %}
+    {% set s_icone = "fa-warehouse" %}
+    {% set s_champ, s_autre_champ = "quantite_depot", "quantite" %}
+    {% set s_lieu, s_autre_lieu = "au dépôt", "en boutique" %}
+    {% include "partials/stock_liste.html" %}
+{% endblock %}

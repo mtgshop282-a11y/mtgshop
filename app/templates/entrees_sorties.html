@@ -1,0 +1,576 @@
+{% extends "layout.html" %}
+
+{% block title %}Entrées et sorties des produits - MKM Shop{% endblock %}
+
+{% block page_title %}<i class="fas fa-exchange-alt me-2"></i> Entrées et sorties des produits{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-3 py-4">
+    <!-- En-tête -->
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4">
+        <div class="mb-3 mb-md-0">
+            <h1 class="h4 mb-1 text-dark fw-bold">
+                <i class="fas fa-exchange-alt text-primary me-2"></i>Entrées et sorties des produits
+            </h1>
+            <p class="text-muted small mb-0">Gérez les mouvements de stock de vos produits</p>
+        </div>
+        <div class="d-flex align-items-center">
+            <span class="badge bg-primary fs-6">
+                <i class="fas fa-history me-1"></i>
+                <span>{{ nav.total }}</span> transaction(s)
+            </span>
+        </div>
+    </div>
+
+    <!-- Cartes principales -->
+    <div class="row g-4">
+        <!-- Formulaire d'ajout -->
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-gradient-primary text-white py-3">
+                    <h5 class="card-title mb-0 d-flex align-items-center">
+                        <i class="fas fa-plus-circle me-2"></i> Ajouter une transaction
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <!-- Messages flash -->
+                    {% with messages = get_flashed_messages(with_categories=true) %}
+                        {% if messages %}
+                            {% for category, message in messages %}
+                                <div class="alert alert-{{ category }} alert-dismissible fade show mb-3" role="alert">
+                                    <div class="d-flex align-items-center">
+                                        <i class="fas {% if category == 'success' %}fa-check-circle{% elif category == 'danger' %}fa-exclamation-circle{% else %}fa-info-circle{% endif %} me-2"></i>
+                                        <div>{{ message }}</div>
+                                    </div>
+                                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                                </div>
+                            {% endfor %}
+                        {% endif %}
+                    {% endwith %}
+
+                    <form id="transactionForm" action="{{ url_for('routes.ajouter_transaction') }}" method="POST">
+                        <!-- Sélection du produit -->
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">
+                                <i class="fas fa-box text-primary me-1"></i> Produit
+                            </label>
+                            <div class="input-group">
+                                <button type="button" class="btn btn-outline-primary w-100 d-flex align-items-center justify-content-center" 
+                                        data-bs-toggle="modal" data-bs-target="#produitModal">
+                                    <i class="fas fa-search me-2"></i> Sélectionner un produit
+                                </button>
+                            </div>
+                            <div class="mt-2" id="selected-product-display" style="display: none;">
+                                <div class="alert alert-info py-2">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <i class="fas fa-check-circle text-success me-2"></i>
+                                            <span id="selected-product-name" class="fw-semibold"></span>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearProductSelection()">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <input type="hidden" id="produit_id" name="produit_id" required>
+
+                        <!-- Type de transaction -->
+                        <div class="mb-3">
+                            <label for="type" class="form-label fw-semibold">
+                                <i class="fas fa-exchange-alt text-primary me-1"></i> Type de transaction
+                            </label>
+                            <div class="d-flex gap-2">
+                                <div class="form-check flex-fill">
+                                    <input class="form-check-input" type="radio" name="type" id="type_entree" value="entree" checked>
+                                    <label class="form-check-label w-100 p-3 text-center border rounded" for="type_entree">
+                                        <i class="fas fa-arrow-down text-success d-block mb-2 fs-4"></i>
+                                        <span class="fw-semibold">Entrée</span>
+                                        <small class="d-block text-muted">Ajout de stock</small>
+                                    </label>
+                                </div>
+                                <div class="form-check flex-fill">
+                                    <input class="form-check-input" type="radio" name="type" id="type_sortie" value="sortie">
+                                    <label class="form-check-label w-100 p-3 text-center border rounded" for="type_sortie">
+                                        <i class="fas fa-arrow-up text-danger d-block mb-2 fs-4"></i>
+                                        <span class="fw-semibold">Sortie</span>
+                                        <small class="d-block text-muted">Retrait de stock</small>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Quantité -->
+                        <div class="mb-3">
+                            <label for="quantite" class="form-label fw-semibold">
+                                <i class="fas fa-hashtag text-primary me-1"></i> Quantité
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light">
+                                    <i class="fas fa-boxes"></i>
+                                </span>
+                                <input type="number" class="form-control" id="quantite" name="quantite" 
+                                       required min="1" placeholder="Quantité">
+                            </div>
+                        </div>
+
+                        <!-- Description -->
+                        <div class="mb-3">
+                            <label for="description" class="form-label fw-semibold">
+                                <i class="fas fa-align-left text-primary me-1"></i> Description
+                            </label>
+                            <textarea class="form-control" id="description" name="description" 
+                                      rows="3" placeholder="Raison de la transaction (optionnel)"></textarea>
+                        </div>
+
+                        <!-- Bouton de soumission -->
+                        <button type="submit" class="btn btn-primary w-100 py-2 d-flex align-items-center justify-content-center">
+                            <i class="fas fa-save me-2"></i> Enregistrer la transaction
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Statistiques rapides (SIMPLIFIÉES) -->
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-gradient-info text-white py-3">
+                    <h5 class="card-title mb-0 d-flex align-items-center">
+                        <i class="fas fa-chart-bar me-2"></i> Vue d'ensemble
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-6 col-md-3 col-lg-6">
+                            <div class="card bg-light border-0 text-center py-3">
+                                <div class="card-body">
+                                    <i class="fas fa-arrow-down fa-2x text-success mb-2"></i>
+                                    <h4 class="mb-0 fw-bold">
+                                        {{ total_entrees or 0 }}
+                                    </h4>
+                                    <small class="text-muted">Total entrées</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-6">
+                            <div class="card bg-light border-0 text-center py-3">
+                                <div class="card-body">
+                                    <i class="fas fa-arrow-up fa-2x text-danger mb-2"></i>
+                                    <h4 class="mb-0 fw-bold">
+                                        {{ total_sorties or 0 }}
+                                    </h4>
+                                    <small class="text-muted">Total sorties</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-6">
+                            <div class="card bg-light border-0 text-center py-3">
+                                <div class="card-body">
+                                    <i class="fas fa-balance-scale fa-2x text-warning mb-2"></i>
+                                    <h4 class="mb-0 fw-bold">
+                                        {{ (total_entrees or 0) - (total_sorties or 0) }}
+                                    </h4>
+                                    <small class="text-muted">Balance totale</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-6">
+                            <div class="card bg-light border-0 text-center py-3">
+                                <div class="card-body">
+                                    <i class="fas fa-clock fa-2x text-primary mb-2"></i>
+                                    <h4 class="mb-0 fw-bold">{{ nav.total }}</h4>
+                                    <small class="text-muted">Total transactions</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Données historiques complètes
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Historique des transactions -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-gradient-success text-white py-3">
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center">
+                        <h5 class="card-title mb-0 d-flex align-items-center mb-3 mb-md-0">
+                            <i class="fas fa-history me-2"></i> Historique des transactions
+                        </h5>
+                        <div class="d-flex flex-wrap gap-2 w-100 w-md-auto">
+                            <div class="flex-grow-1" style="min-width: 200px;">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text bg-white">
+                                        <i class="fas fa-search text-muted"></i>
+                                    </span>
+                                    <input type="text" id="searchTransaction" class="form-control" 
+                                           placeholder="Rechercher...">
+                                </div>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <script defer src="{{ url_for('static',filename='js/listes.js') }}"></script>
+<button type="button" class="btn btn-primary btn-sm" id="appliquerListe">Appliquer</button>
+<button id="resetFilters" class="btn btn-light btn-sm d-flex align-items-center">
+                                    <i class="fas fa-sync-alt me-1"></i>
+                                    <span class="d-none d-md-inline">Réinitialiser</span>
+                                </button>
+                                <button id="printButton" class="btn btn-light btn-sm d-flex align-items-center">
+                                    <i class="fas fa-print me-1"></i>
+                                    <span class="d-none d-md-inline">Imprimer</span>
+                                </button>
+                                <button id="exportButton" class="btn btn-light btn-sm d-flex align-items-center">
+                                    <i class="fas fa-file-export me-1"></i>
+                                    <span class="d-none d-md-inline">Exporter</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Filtres avancés -->
+                    <div class="row mt-3 g-2">
+                        <div class="col-md-3">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white">
+                                    <i class="fas fa-calendar-start text-muted"></i>
+                                </span>
+                                <input type="date" id="filterDateStart" class="form-control" 
+                                       placeholder="Date début">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white">
+                                    <i class="fas fa-calendar-end text-muted"></i>
+                                </span>
+                                <input type="date" id="filterDateEnd" class="form-control" 
+                                       placeholder="Date fin">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white">
+                                    <i class="fas fa-filter text-muted"></i>
+                                </span>
+                                <select id="filterType" class="form-select">
+                                    <option value="">Tous types</option>
+                                    <option value="entree">Entrées</option>
+                                    <option value="sortie">Sorties</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white">
+                                    <i class="fas fa-sort-amount-down text-muted"></i>
+                                </span>
+                                <select id="filterSort" class="form-select">
+                                    <option value="date_desc">Plus récent</option>
+                                    <option value="date_asc">Plus ancien</option>
+                                    <option value="quantite_desc">Quantité ↓</option>
+                                    <option value="quantite_asc">Quantité ↑</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-center">
+                                        <i class="fas fa-calendar me-1"></i> Date
+                                    </th>
+                                    <th class="text-center">
+                                        <i class="fas fa-box me-1"></i> Produit
+                                    </th>
+                                    <th class="text-center">
+                                        <i class="fas fa-exchange-alt me-1"></i> Type
+                                    </th>
+                                    <th class="text-center">
+                                        <i class="fas fa-hashtag me-1"></i> Quantité
+                                    </th>
+                                    <th class="text-center d-none d-lg-table-cell">
+                                        <i class="fas fa-align-left me-1"></i> Description
+                                    </th>
+                                    <th class="text-center d-none d-md-table-cell">
+                                        <i class="fas fa-user me-1"></i> Utilisateur
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody id="transactionTableBody">
+                                {% for transaction in transactions %}
+                                <tr data-type="{{ transaction.type }}" 
+                                    data-date="{{ transaction.date_transaction.strftime('%Y-%m-%d') if transaction.date_transaction else '' }}"
+                                    data-quantite="{{ transaction.quantite }}"
+                                    data-nom="{{ transaction.produit.nom|lower if transaction.produit else '' }}">
+                                    <td class="text-center">
+                                        {% if transaction.date_transaction %}
+                                            <small class="text-muted d-block">{{ transaction.date_transaction.strftime('%d/%m/%Y') }}</small>
+                                            <small class="text-muted">{{ transaction.date_transaction.strftime('%H:%M') }}</small>
+                                        {% else %}
+                                            <small class="text-muted">-</small>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center fw-semibold">
+                                        {% if transaction.produit %}
+                                            {{ transaction.produit.nom }}
+                                            {% if transaction.produit.quantite < 10 %}
+                                                <span class="badge bg-danger ms-1">{{ transaction.produit.quantite }}</span>
+                                            {% endif %}
+                                        {% else %}
+                                            <span class="text-muted">Produit supprimé</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center">
+                                        {% if transaction.type == 'entree' %}
+                                            <span class="badge bg-success d-inline-flex align-items-center">
+                                                <i class="fas fa-arrow-down me-1"></i> Entrée
+                                            </span>
+                                        {% else %}
+                                            <span class="badge bg-danger d-inline-flex align-items-center">
+                                                <i class="fas fa-arrow-up me-1"></i> Sortie
+                                            </span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="fw-bold {% if transaction.type == 'entree' %}text-success{% else %}text-danger{% endif %}">
+                                            {% if transaction.type == 'entree' %}+{% else %}-{% endif %}{{ transaction.quantite }}
+                                        </span>
+                                    </td>
+                                    <td class="text-center d-none d-lg-table-cell">
+                                        {% if transaction.description %}
+                                            <span class="text-truncate d-inline-block" style="max-width: 200px;" 
+                                                  title="{{ transaction.description }}">
+                                                {{ transaction.description }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center d-none d-md-table-cell">
+                                        <small class="text-muted">
+                                            {% if transaction.utilisateur %}
+                                                {{ transaction.utilisateur.username }}
+                                            {% else %}
+                                                Système
+                                            {% endif %}
+                                        </small>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="6" class="text-center py-5">
+                                        <i class="fas fa-exchange-alt fa-3x text-muted mb-3"></i>
+                                        <h5 class="text-muted">Aucune transaction trouvée</h5>
+                                        <p class="text-muted">Commencez par ajouter une transaction</p>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>{% include 'partials/pagination.html' %}
+                </div>
+                
+                <!-- Résumé des filtres -->
+                <div class="card-footer bg-light py-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-muted">
+                            <span id="visible-count">{{ transactions|length }}</span> transaction(s) affichée(s)
+                        </small>
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Dernière mise à jour : Maintenant
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modale pour la sélection des produits -->
+<div class="modal fade" id="produitModal" tabindex="-1" aria-labelledby="produitModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="produitModalLabel">
+                    <i class="fas fa-boxes me-2"></i> Sélectionner un produit
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Recherche -->
+                <div class="mb-3">
+                    <div class="input-group">
+                        <span class="input-group-text bg-light">
+                            <i class="fas fa-search text-muted"></i>
+                        </span>
+                        <input type="text" id="searchProduitModal" class="form-control" 
+                               placeholder="Rechercher un produit par nom...">
+                    </div>
+                </div>
+
+                <!-- Liste des produits -->
+                <div id="produitListModal" class="list-group" style="max-height: 400px; overflow-y: auto;">
+                    {% for produit in produits %}
+                    <a href="#" class="list-group-item list-group-item-action produit-item" 
+                       data-id="{{ produit.id }}" 
+                       data-nom="{{ produit.nom }}"
+                       data-stock="{{ produit.quantite }}">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <h6 class="mb-0 fw-semibold">{{ produit.nom }}</h6>
+                                {% if produit.description %}
+                                    <small class="text-muted">{{ produit.description[:50] }}{% if produit.description|length > 50 %}...{% endif %}</small>
+                                {% endif %}
+                            </div>
+                            <div class="text-end">
+                                <span class="badge {% if produit.quantite > 10 %}bg-success{% elif produit.quantite > 0 %}bg-warning{% else %}bg-danger{% endif %}">
+                                    {{ produit.quantite }} en stock
+                                </span>
+                                <small class="d-block text-muted mt-1">
+                                    Prix: {{ produit.prix }} $
+                                </small>
+                            </div>
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    <i class="fas fa-times me-2"></i> Fermer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<!-- Le script JavaScript reste exactement le même que dans la version précédente -->
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Variables globales
+    const produitModal = document.getElementById('produitModal');
+    const searchProduitModal = document.getElementById('searchProduitModal');
+    const produitListModal = document.getElementById('produitListModal');
+    const produitIdInput = document.getElementById('produit_id');
+    const selectedProductDisplay = document.getElementById('selected-product-display');
+    const selectedProductName = document.getElementById('selected-product-name');
+    const transactionForm = document.getElementById('transactionForm');
+    
+    // Recherche dans la modale
+    if (searchProduitModal && produitListModal) {
+        searchProduitModal.addEventListener('input', function() {
+            const query = this.value.toLowerCase().trim();
+            const items = produitListModal.querySelectorAll('.produit-item');
+            
+            items.forEach(item => {
+                const nom = item.getAttribute('data-nom').toLowerCase();
+                const display = query === '' || nom.includes(query);
+                item.style.display = display ? 'block' : 'none';
+            });
+        });
+    }
+
+    // Sélection d'un produit
+    if (produitListModal) {
+        produitListModal.addEventListener('click', function(e) {
+            e.preventDefault();
+            const item = e.target.closest('.produit-item');
+            if (item) {
+                const id = item.getAttribute('data-id');
+                const nom = item.getAttribute('data-nom');
+                const stock = item.getAttribute('data-stock');
+                
+                produitIdInput.value = id;
+                selectedProductName.textContent = `${nom} (${stock} en stock)`;
+                selectedProductDisplay.style.display = 'block';
+                
+                // Fermer la modale
+                const modal = bootstrap.Modal.getInstance(produitModal);
+                if (modal) modal.hide();
+                
+                // Mettre le focus sur la quantité
+                document.getElementById('quantite').focus();
+            }
+        });
+    }
+
+    // Effacer la sélection du produit
+    window.clearProductSelection = function() {
+        produitIdInput.value = '';
+        selectedProductDisplay.style.display = 'none';
+        selectedProductName.textContent = '';
+    };
+
+    // Validation du formulaire
+    if (transactionForm) {
+        transactionForm.addEventListener('submit', function(e) {
+            if (!produitIdInput.value) {
+                e.preventDefault();
+                alert('Veuillez sélectionner un produit');
+                return false;
+            }
+            
+            const quantite = parseInt(document.getElementById('quantite').value);
+            if (quantite < 1) {
+                e.preventDefault();
+                alert('La quantité doit être supérieure à 0');
+                return false;
+            }
+            
+            return true;
+        });
+    }
+
+});
+</script>
+
+<style>
+    /* Styles spécifiques pour la page */
+    .produit-item {
+        transition: all 0.2s;
+    }
+    
+    .produit-item:hover {
+        background-color: #f8f9fa;
+        transform: translateX(3px);
+    }
+    
+    /* Styles responsive pour les tableaux */
+    @media (max-width: 768px) {
+        .table-responsive {
+            font-size: 0.9rem;
+        }
+        
+        .badge {
+            font-size: 0.75em;
+        }
+    }
+    
+    /* Animation pour les nouvelles transactions */
+    @keyframes highlightNew {
+        from { background-color: #e8f5e8; }
+        to { background-color: transparent; }
+    }
+    
+    .new-transaction {
+        animation: highlightNew 2s ease-out;
+    }
+</style>
+{% endblock %}

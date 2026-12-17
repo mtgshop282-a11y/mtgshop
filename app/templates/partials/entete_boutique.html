@@ -1,0 +1,4 @@
+<div class="company-name text-bold" style="font-size:16px;font-weight:900;overflow-wrap:anywhere">{{ g.site.nom }}</div>
+{% if g.site.adresse %}<div class="company-details" style="font-size:11px;overflow-wrap:anywhere">{{ g.site.adresse }}</div>{% endif %}
+{% if g.site.numero_impot %}<div class="company-details" style="font-size:11px;overflow-wrap:anywhere">Numéro d’impôt : {{ g.site.numero_impot }}</div>{% endif %}
+{% if g.site.telephone %}<div class="company-details" style="font-size:11px;overflow-wrap:anywhere">Tél. {{ g.site.telephone }}</div>{% endif %}

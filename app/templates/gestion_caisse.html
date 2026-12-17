@@ -1,0 +1,14 @@
+{% extends "layout.html" %}
+
+{% block title %}Caisse - MKM Shop{% endblock %}
+
+{% block content %}
+    {% set t_titre = "Gestion de la caisse" %}
+    {% set t_icone = "fa-cash-register" %}
+    {% set t_action = url_for('routes.gestion_caisse') %}
+    {% set t_libelle_solde = "Solde de la caisse" %}
+    {% set t_type_entree, t_label_entree = "entree", "Entrée" %}
+    {% set t_type_sortie, t_label_sortie = "sortie", "Sortie" %}
+    {% set t_titre_impression = "Historique des opérations de caisse" %}
+    {% include "partials/tresorerie.html" %}
+{% endblock %}

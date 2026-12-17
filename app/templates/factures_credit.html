@@ -1,0 +1,925 @@
+{% extends "layout.html" %}
+
+{% block title %}Historique des Crédits - MKM Shop{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-2 px-md-3 py-3 py-md-4">
+    <!-- En-tête amélioré et responsive -->
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-md-8 mb-3 mb-md-0">
+            <h1 class="h5 h4-md mb-1 text-dark fw-bold">
+                <i class="fas fa-history me-2 text-primary"></i>Historique des Crédits Clients
+            </h1>
+            <p class="text-muted small mb-0 d-none d-md-block">Suivi complet des factures en crédit (historique et encours)</p>
+            <p class="text-muted small mb-0 d-md-none">Suivi des crédits clients</p>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="d-flex flex-wrap justify-content-start justify-content-md-end gap-2">
+                
+                <span class="badge bg-primary fs-7 fs-md-6 px-2 px-md-3 py-1 py-md-2">
+                    <i class="fas fa-file-invoice me-1"></i>
+                    <span class="d-none d-md-inline">{{ total_factures }} facture(s)</span>
+                    <span class="d-md-none">{{ total_factures }}</span>
+                </span>
+                <span class="badge bg-warning text-dark fs-7 fs-md-6 px-2 px-md-3 py-1 py-md-2">
+                    <i class="fas fa-clock me-1"></i>
+                    <span class="d-none d-md-inline">{{ total_factures }} en cours</span>
+                    <span class="d-md-none">{{ total_factures }}</span>
+                </span>
+                <span class="badge bg-danger fs-7 fs-md-6 px-2 px-md-3 py-1 py-md-2">
+                    <i class="fas fa-dollar-sign me-1"></i>
+                    <span class="d-none d-md-inline">{{ "%.2f"|format(total_credit) }} $</span>
+                    <span class="d-md-none">{{ "%.0f"|format(total_credit) }}$</span>
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Messages flash -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="row mb-3 mb-md-4">
+                <div class="col-12">
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }} alert-dismissible fade show d-flex align-items-center py-2 py-md-3" role="alert">
+                            {% if category == 'success' %}
+                                <i class="fas fa-check-circle me-2 fs-6 fs-md-5"></i>
+                            {% elif category == 'danger' %}
+                                <i class="fas fa-exclamation-triangle me-2 fs-6 fs-md-5"></i>
+                            {% else %}
+                                <i class="fas fa-info-circle me-2 fs-6 fs-md-5"></i>
+                            {% endif %}
+                            <div class="flex-grow-1 small small-md">{{ message }}</div>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <!-- Section de filtres et recherche -->
+    <div class="row mb-3 mb-md-4 g-3" id="recherche-credits">
+        <!-- Formulaire de recherche -->
+        <div class="col-12 col-md-8">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-warning text-dark py-2 py-md-3">
+                    <h5 class="card-title mb-0 d-flex align-items-center fs-6 fs-md-5">
+                        <i class="fas fa-search me-2"></i> Rechercher un client
+                    </h5>
+                </div>
+                <div class="card-body p-2 p-md-3">
+                    <form method="GET" action="{{ url_for('routes.factures_credit') }}">
+                        <input type="hidden" name="taille" value="{{ nav.taille }}">
+                        <div class="row g-2">
+                            <div class="col-12 col-md-9">
+                                <div class="input-group input-group-sm input-group-md">
+                                    <span class="input-group-text bg-light">
+                                        <i class="fas fa-user text-muted"></i>
+                                    </span>
+                                    <input type="text" class="form-control form-control-sm form-control-md" 
+                                           id="search" name="search" value="{{ search_term }}" 
+                                           placeholder="Rechercher par nom client...">
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-3">
+                                <div class="d-flex flex-column flex-md-row gap-2">
+                                    <button type="submit" class="btn btn-warning btn-sm btn-md">
+                                        <i class="fas fa-search me-1"></i> 
+                                        <span class="d-none d-md-inline">Rechercher</span>
+                                        <span class="d-md-none">Recherche</span>
+                                    </button>
+                                    {% if search_term %}
+                                    <a href="{{ url_for('routes.factures_credit') }}" class="btn btn-outline-secondary btn-sm btn-md">
+                                        <i class="fas fa-sync-alt me-1"></i> 
+                                        <span class="d-none d-md-inline">Réinitialiser</span>
+                                        <span class="d-md-none">Reset</span>
+                                    </a>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-12 col-md-4">
+            <div class="card card-body h-100 justify-content-center">
+                <strong>Factures à régler</strong>
+                <small>Les soldes par client et les exports incluent toutes les pages de la recherche.</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Liste des factures en crédit -->
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-primary text-white py-2 py-md-3">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2 gap-md-0">
+                <h5 class="card-title mb-0 d-flex align-items-center fs-6 fs-md-5">
+                    <i class="fas fa-list me-2"></i> 
+                    <span class="d-none d-md-inline">Historique des Crédits</span>
+                    <span class="d-md-none">Crédits</span>
+                    <span class="badge bg-light text-primary ms-2 fs-7 fs-md-6">{{ total_factures }}</span>
+                </h5>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="dropdown">
+                        <button class="btn btn-light btn-sm dropdown-toggle" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-download me-1"></i> 
+                            <span class="d-none d-md-inline">Exporter</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="dropdownMenuButton">
+                            <li><a class="dropdown-item" data-no-loading href="{{ url_for('routes.factures_credit', search=search_term, format='pdf') }}"><i class="fas fa-file-pdf me-2"></i>PDF</a></li>
+                            <li><a class="dropdown-item" data-no-loading href="{{ url_for('routes.factures_credit', search=search_term, format='xlsx') }}"><i class="fas fa-file-excel me-2"></i>Excel</a></li>
+                        </ul>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-0 p-md-3">
+            {% include 'partials/pagination.html' %}
+            {% if client_groups %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0" id="tableFacturesCredit">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Client</th>
+                            <th class="text-end">Dette totale</th>
+                            <th class="d-none d-sm-table-cell text-center">Factures</th>
+                            <th class="d-none d-md-table-cell text-center">Première dette</th>
+                            <th class="d-none d-md-table-cell text-center">Dernière dette</th>
+                            <th class="text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for client in client_groups %}
+                        {% set client_key = 'ligne-' ~ loop.index %}
+                        <tr class="client-group-row" data-client="{{ client.client_name|lower }}" data-client-key="{{ client_key }}">
+                            <td>
+                                <div class="d-flex align-items-center">
+                                    <div class="avatar me-2 d-none d-sm-flex">
+                                        <div class="avatar-initial bg-primary text-white rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">
+                                            {{ client.client_name[0]|upper }}
+                                        </div>
+                                    </div>
+                                    <div class="flex-grow-1 min-width-0">
+                                        <div class="fw-semibold text-truncate" style="max-width: 220px;">{{ client.client_name }}</div>
+                                        <div class="text-muted small d-none d-sm-block">{{ client.invoices_count }} facture(s) en crédit</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="text-end fw-bold text-danger">{{ "%.2f"|format(client.total_credit) }} $</td>
+                            <td class="d-none d-sm-table-cell text-center">{{ client.invoices_count }}</td>
+                            <td class="d-none d-md-table-cell text-center">{{ client.earliest_date.strftime('%d/%m/%Y') if client.earliest_date else '-' }}</td>
+                            <td class="d-none d-md-table-cell text-center">{{ client.latest_date.strftime('%d/%m/%Y') if client.latest_date else '-' }}</td>
+                            <td class="text-center">
+                                <div class="d-flex justify-content-center gap-1 flex-wrap">
+                                    <button class="btn btn-outline-success btn-sm payer-client-btn" type="button"
+                                            data-client="{{ client.client_name }}"
+                                            data-client-id="{{ client.client_id or '' }}"
+                                            data-montant="{{ "%.2f"|format(client.total_credit) }}"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#marquerPayeModal">
+                                        <i class="fas fa-money-bill-wave"></i>
+                                        <span class="d-none d-lg-inline ms-1">Payer</span>
+                                    </button>
+                                    {% if client.client_id %}
+                                    <a href="{{ url_for('routes.historique_paiements_client', client_id=client.client_id) }}" class="btn btn-outline-info btn-sm" title="Historique paiements">
+                                        <i class="fas fa-list-alt"></i>
+                                        <span class="d-none d-lg-inline ms-1">Paiements</span>
+                                    </a>
+                                    {% endif %}
+                                    <button class="btn btn-outline-secondary btn-sm" type="button"
+                                            data-bs-toggle="collapse"
+                                            data-bs-target="#client-{{ client_key }}"
+                                            aria-expanded="false"
+                                            aria-controls="client-{{ client_key }}">
+                                        <i class="fas fa-angle-down"></i>
+                                        <span class="d-none d-lg-inline ms-1">Factures</span>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr class="collapse client-invoices-row bg-light" id="client-{{ client_key }}">
+                            <td colspan="6" class="p-0">
+                                <div class="table-responsive px-3 py-2">
+                                    {% if client.invoices_count > client.factures|length %}<p>{{ client.factures|length }} facture(s) sur {{ client.invoices_count }} sur cette page. Le solde et le paiement concernent toutes les factures du client.</p>{% endif %}
+                                    <table class="table table-borderless table-sm mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th class="text-start">Facture</th>
+                                                <th class="text-end d-none d-sm-table-cell">Total</th>
+                                                <th class="text-end">Solde</th>
+                                                <th class="d-none d-lg-table-cell text-center">Date</th>
+                                                <th class="text-center">Jours</th>
+                                                <th class="text-center">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for facture in client.factures %}
+                                            {% set jours_ecoules = (now - facture.date_facture).days if now and facture.date_facture else 0 %}
+                                            <tr>
+                                                <td class="text-start">#{{ facture.id }} &middot; {{ facture.nom_client }}</td>
+                                                <td class="text-end d-none d-sm-table-cell">{{ "%.2f"|format(facture.montant_total) }} $</td>
+                                                <td class="text-end text-danger fw-bold">{{ "%.2f"|format(facture.montant_credit) }} $</td>
+                                                <td class="d-none d-lg-table-cell text-center">{{ facture.date_facture.strftime('%d/%m/%Y') }}</td>
+                                                <td class="text-center"><span class="badge bg-secondary">{{ jours_ecoules }}j</span></td>
+                                                <td class="text-center">
+                                                    <button class="btn btn-outline-primary btn-sm view-details" type="button"
+                                                            data-facture-id="{{ facture.id }}"
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#detailsFactureModal">
+                                                        <i class="fas fa-eye"></i>
+                                                    </button>
+                                                    <button class="btn btn-outline-info btn-sm ms-1 view-paiements" type="button"
+                                                            data-facture-id="{{ facture.id }}"
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#paiementsFactureModal"
+                                                            title="Historique paiements">
+                                                        <i class="fas fa-receipt"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>{% include 'partials/pagination.html' %}
+            {% else %}
+            <div class="text-center py-5">
+                <div class="mb-3">
+                    <i class="fas fa-check-circle fa-4x text-success"></i>
+                </div>
+                <h4 class="text-muted mb-2">Aucune dette client en crédit trouvée</h4>
+                <p class="text-muted">Rechercher un client ou vérifier les factures en crédit existantes.</p>
+            </div>
+            {% endif %}
+
+            <div class="row mt-3 mt-md-4 g-2 g-md-3">
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center p-2 p-md-3">
+                            <div class="d-flex align-items-center justify-content-center mb-2 mb-md-3">
+                                <div class="rounded-circle bg-primary bg-opacity-10 p-2 p-md-3 me-2 me-md-3">
+                                    <i class="fas fa-users fs-5 fs-md-4 text-primary"></i>
+                                </div>
+                                <div>
+                                    <h6 class="card-subtitle mb-1 text-muted small">Clients endettés</h6>
+                                    <h3 class="card-title mb-0 fw-bold fs-4 fs-md-3">{{ total_clients }}</h3>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center p-2 p-md-3">
+                            <div class="d-flex align-items-center justify-content-center mb-2 mb-md-3">
+                                <div class="rounded-circle bg-warning bg-opacity-10 p-2 p-md-3 me-2 me-md-3">
+                                    <i class="fas fa-file-invoice fs-5 fs-md-4 text-warning"></i>
+                                </div>
+                                <div>
+                                    <h6 class="card-subtitle mb-1 text-muted small">Factures en crédit</h6>
+                                    <h3 class="card-title mb-0 fw-bold fs-4 fs-md-3">{{ total_factures }}</h3>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center p-2 p-md-3">
+                            <div class="d-flex align-items-center justify-content-center mb-2 mb-md-3">
+                                <div class="rounded-circle bg-danger bg-opacity-10 p-2 p-md-3 me-2 me-md-3">
+                                    <i class="fas fa-dollar-sign fs-5 fs-md-4 text-danger"></i>
+                                </div>
+                                <div>
+                                    <h6 class="card-subtitle mb-1 text-muted small">Dette totale</h6>
+                                    <h3 class="card-title mb-0 fw-bold fs-4 fs-md-3">{{ "%.2f"|format(total_credit) }} $</h3>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modals -->
+<!-- Modale pour les détails de la facture -->
+
+{% include '_paiements_facture_modal.html' %}
+
+<div class="modal fade" id="detailsFactureModal" tabindex="-1" aria-labelledby="detailsFactureModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white py-2 py-md-3">
+                <h5 class="modal-title fs-6 fs-md-5" id="detailsFactureModalLabel">
+                    <i class="fas fa-file-invoice me-2"></i> Détails de la Facture
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-2 p-md-3">
+                <div id="factureDetailsContent">
+                    <!-- Le contenu sera chargé dynamiquement -->
+                    <div class="text-center py-4 py-md-5">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Chargement...</span>
+                        </div>
+                        <p class="mt-3 text-muted small">Chargement des détails...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer py-2 py-md-3">
+                <button type="button" class="btn btn-secondary btn-sm btn-md" data-bs-dismiss="modal">
+                    <i class="fas fa-times me-1"></i> Fermer
+                </button>
+                <button type="button" class="btn btn-primary btn-sm btn-md" onclick="imprimerFactureFromModal()">
+                    <i class="fas fa-print me-1"></i> Imprimer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modale pour enregistrer un paiement -->
+<div class="modal fade" id="marquerPayeModal" tabindex="-1" aria-labelledby="marquerPayeModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white py-2 py-md-3">
+                <h5 class="modal-title fs-6 fs-md-5" id="marquerPayeModalLabel">
+                    <i class="fas fa-money-bill-wave me-2"></i> Enregistrer un Paiement
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="marquerPayeForm" method="POST" action="{{ url_for('routes.paiement_client') }}">
+                <div class="modal-body p-2 p-md-3">
+                    <input type="hidden" id="client_name_payee" name="client_name">
+                    <input type="hidden" id="client_id_payee" name="client_id">
+                    <div class="mb-3 mb-md-4">
+                        <div class="alert alert-success py-2 py-md-3">
+                            <div class="d-flex align-items-center">
+                                <i class="fas fa-info-circle fs-6 fs-md-5 me-2 me-md-3"></i>
+                                <div class="flex-grow-1">
+                                    <strong class="d-block mb-1">Enregistrement de paiement</strong>
+                                    <div class="small">
+                                        <strong>Client:</strong> <span id="client_nom_modal" class="fw-bold"></span><br>
+                                        <strong>Dette totale:</strong> <span id="montant_credit_modal" class="fw-bold text-danger"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row g-2 g-md-3">
+                        <div class="col-12 col-md-6">
+                            <label for="montant_paye" class="form-label fw-semibold small">Montant payé ($)</label>
+                            <div class="input-group input-group-sm input-group-md">
+                                <span class="input-group-text bg-light">
+                                    <i class="fas fa-dollar-sign text-success"></i>
+                                </span>
+                                <input type="number" class="form-control form-control-sm form-control-md" id="montant_paye" name="montant_paye" 
+                                       step="0.01" min="0.01" required placeholder="0.00">
+                            </div>
+                            <div class="form-text small">Le montant ne doit pas dépasser le crédit restant</div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="mode_paiement" class="form-label fw-semibold small">Mode de paiement</label>
+                            <select class="form-select form-select-sm form-select-md" id="mode_paiement" name="mode_paiement">
+                                <option value="cash">Cash</option>
+                                <option value="mobile_money">Mobile Money</option>
+                                <option value="virement">Virement Bancaire</option>
+                                <option value="cheque">Chèque</option>
+                                <option value="autre">Autre</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-2 mt-md-3">
+                        <label for="description" class="form-label fw-semibold small">
+                            <i class="fas fa-sticky-note me-1"></i> Notes (optionnel)
+                        </label>
+                        <textarea class="form-control form-control-sm form-control-md" id="description" name="description" rows="2" 
+                                  placeholder="Note sur le paiement, référence de transaction..."></textarea>
+                    </div>
+                    
+                    <!-- Suggestions de montants -->
+                    <div class="mt-3 mt-md-4">
+                        <label class="form-label fw-semibold small">Paiements rapides:</label>
+                        <div class="d-flex flex-wrap gap-1 gap-md-2" role="group">
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="setMontant(25)">25%</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="setMontant(50)">50%</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="setMontant(75)">75%</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="setMontant(100)">100%</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2 py-md-3">
+                    <button type="button" class="btn btn-secondary btn-sm btn-md" data-bs-dismiss="modal">
+                        <i class="fas fa-times me-1"></i> Annuler
+                    </button>
+                    <button type="submit" class="btn btn-success btn-sm btn-md">
+                        <i class="fas fa-check-circle me-1"></i> Enregistrer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Scripts pour la gestion de la page -->
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const viewDetailsButtons = document.querySelectorAll('.view-details');
+        const payerClientButtons = document.querySelectorAll('.payer-client-btn');
+        
+        // Initialiser les tooltips Bootstrap
+        const tooltipTriggerList = [].slice.call(document.querySelectorAll('[title]'));
+        const tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+            return new bootstrap.Tooltip(tooltipTriggerEl);
+        });
+
+        // Gestion des détails de facture
+        viewDetailsButtons.forEach(button => {
+            button.addEventListener('click', function() {
+                const factureId = this.getAttribute('data-facture-id');
+                chargerDetailsFacture(factureId);
+            });
+        });
+
+        // Gestion du bouton de paiement client
+        payerClientButtons.forEach(button => {
+            button.addEventListener('click', function() {
+                const clientNom = this.getAttribute('data-client');
+                const clientId = this.getAttribute('data-client-id') || '';
+                const montantCredit = this.getAttribute('data-montant');
+
+                document.getElementById('client_name_payee').value = clientNom;
+                document.getElementById('client_id_payee').value = clientId;
+                document.getElementById('client_nom_modal').textContent = clientNom;
+                document.getElementById('montant_credit_modal').textContent = parseFloat(montantCredit).toFixed(2) + ' $';
+                document.getElementById('montant_paye').value = parseFloat(montantCredit).toFixed(2);
+                document.getElementById('montant_paye').max = parseFloat(montantCredit).toFixed(2);
+            });
+        });
+
+        // Validation du formulaire de paiement
+        document.getElementById('marquerPayeForm').addEventListener('submit', function(e) {
+            const montantPaye = parseFloat(document.getElementById('montant_paye').value);
+            const montantCreditText = document.getElementById('montant_credit_modal').textContent;
+            const montantCredit = parseFloat(montantCreditText.replace('$', '').trim());
+            
+            if (isNaN(montantPaye) || montantPaye <= 0) {
+                alert('Le montant payé doit être supérieur à 0 !');
+                e.preventDefault();
+                return false;
+            }
+            
+            if (montantPaye > montantCredit) {
+                alert('Le montant payé ne peut pas dépasser le montant restant !');
+                e.preventDefault();
+                return false;
+            }
+            
+            const submitBtn = this.querySelector('button[type="submit"]');
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Enregistrement...';
+            submitBtn.disabled = true;
+        });
+
+        // Gérer le redimensionnement de la fenêtre
+        window.addEventListener('resize', function() {
+            adjustTableResponsive();
+        });
+
+        // Ajuster initialement
+        adjustTableResponsive();
+    });
+
+    // Fonction pour ajuster la table selon la taille de l'écran
+    function adjustTableResponsive() {
+        const table = document.getElementById('tableFacturesCredit');
+        if (!table) return;
+        
+        if (window.innerWidth < 768) {
+            table.classList.add('table-sm');
+        } else {
+            table.classList.remove('table-sm');
+        }
+    }
+
+    // Fonction pour les paiements rapides
+    function setMontant(pourcentage) {
+        const montantCreditText = document.getElementById('montant_credit_modal').textContent;
+        const montantCredit = parseFloat(montantCreditText.replace('$', '').trim());
+        const montantPaye = (montantCredit * pourcentage / 100).toFixed(2);
+        document.getElementById('montant_paye').value = montantPaye;
+    }
+
+    function chargerDetailsFacture(factureId) {
+        const frame = document.createElement('iframe');
+        frame.title = 'Facture ' + factureId;
+        frame.className = 'w-100 border-0';
+        frame.style.height = '60vh';
+        frame.src = '/factures/' + encodeURIComponent(factureId);
+        document.getElementById('factureDetailsContent').replaceChildren(frame);
+    }
+
+    function imprimerFactureFromModal() {
+        document.querySelector('#factureDetailsContent iframe')?.contentWindow.print();
+    }
+
+    // Charger l'historique des paiements pour une facture
+    const paiementsModal = document.getElementById('paiementsFactureModal');
+    if (paiementsModal) {
+        paiementsModal.addEventListener('show.bs.modal', function (event) {
+            const button = event.relatedTarget;
+            const factureId = button.getAttribute('data-facture-id');
+            chargerHistoriquePaiementsFacture(factureId);
+        });
+    }
+
+    function chargerHistoriquePaiementsFacture(factureId) {
+        const container = document.getElementById('paiementsFactureContent');
+        container.innerHTML = '<div class="text-center py-3 text-muted">Chargement...</div>';
+        fetch(`/factures/${factureId}/paiements`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(res => res.json())
+            .then(data => {
+                if (!data.paiements) {
+                    container.innerHTML = '<div class="text-center py-3 text-muted">Aucun paiement trouvé.</div>';
+                    return;
+                }
+                let html = '<div class="list-group">';
+                data.paiements.forEach(p => {
+                    html += `
+                        <div class="list-group-item d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="fw-semibold">${p.date_paiement}</div>
+                                <div class="small text-muted">${p.description || ''}</div>
+                                <div class="small text-muted mt-1">Solde restant: <span class="fw-bold text-danger">${p.solde.toFixed(2)} $</span></div>
+                            </div>
+                            <div class="text-end">
+                                <div class="fw-bold text-success">${p.montant.toFixed(2)} $</div>
+                                <div class="mt-1">
+                                    <a href="/paiements/${p.id}/imprimer_recu" target="_blank" class="btn btn-sm btn-outline-primary">Imprimer</a>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+            })
+            .catch(err => {
+                container.innerHTML = '<div class="text-center py-3 text-danger">Erreur de chargement.</div>';
+                console.error(err);
+            });
+    }
+</script>
+
+<!-- Styles supplémentaires améliorés -->
+<style>
+    /* Variables CSS pour la responsive */
+    :root {
+        --breakpoint-sm: 576px;
+        --breakpoint-md: 768px;
+        --breakpoint-lg: 992px;
+        --breakpoint-xl: 1200px;
+    }
+    
+    /* Classes utilitaires responsive */
+    .fs-7 { font-size: 0.75rem; }
+    .fs-6 { font-size: 0.875rem; }
+    .fs-5 { font-size: 1rem; }
+    .fs-4 { font-size: 1.125rem; }
+    .fs-3 { font-size: 1.25rem; }
+    
+    @media (min-width: 768px) {
+        .fs-7 { font-size: 0.875rem; }
+        .fs-6 { font-size: 1rem; }
+        .fs-5 { font-size: 1.125rem; }
+        .fs-4 { font-size: 1.25rem; }
+        .fs-3 { font-size: 1.5rem; }
+    }
+    
+    /* Styles généraux */
+    .container-fluid {
+        min-height: calc(100vh - 56px); /* Ajuster selon votre header */
+    }
+    
+    .card {
+        border-radius: 8px;
+        margin-bottom: 15px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        border: 1px solid rgba(0,0,0,0.08);
+    }
+    
+    .card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(0,0,0,0.1) !important;
+    }
+    
+    .card-header {
+        border-radius: 8px 8px 0 0 !important;
+        border-bottom: 1px solid rgba(0,0,0,0.08);
+        font-weight: 600;
+    }
+    
+    /* Table styles responsive */
+    .table {
+        --bs-table-bg: transparent;
+        font-size: 0.85rem;
+        margin-bottom: 0;
+    }
+    
+    @media (min-width: 768px) {
+        .table {
+            font-size: 0.9rem;
+        }
+    }
+    
+    .table th {
+        border-top: none;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        background-color: #f8f9fa;
+        padding: 12px 8px;
+        white-space: nowrap;
+    }
+    
+    .table td {
+        vertical-align: middle;
+        padding: 12px 8px;
+        border-bottom: 1px solid rgba(0,0,0,0.05);
+    }
+    
+    /* Ajustements pour table-sm */
+    .table-sm th,
+    .table-sm td {
+        padding: 8px 6px;
+        font-size: 0.8rem;
+    }
+    
+    /* Styles pour les lignes de factures */
+    .facture-row {
+        transition: all 0.2s ease;
+    }
+    
+    .facture-row:hover {
+        background-color: rgba(0, 123, 255, 0.03) !important;
+    }
+    
+    .facture-payee {
+        background-color: rgba(25, 135, 84, 0.05) !important;
+    }
+    
+    .facture-retard {
+        background-color: rgba(255, 193, 7, 0.08) !important;
+    }
+    
+    .facture-retard-important {
+        background-color: rgba(220, 53, 69, 0.08) !important;
+    }
+    
+    /* Styles pour les badges */
+    .badge {
+        font-weight: 500;
+        letter-spacing: 0.3px;
+    }
+    
+    /* Avatar styles */
+    .avatar-initial {
+        font-weight: 600;
+        font-size: 0.8rem;
+    }
+    
+    /* Boutons */
+    .btn-group .btn,
+    .btn {
+        transition: all 0.2s ease;
+        border-radius: 6px;
+    }
+    
+    .btn:hover {
+        transform: translateY(-1px);
+    }
+    
+    /* Modal responsive */
+    .modal-dialog {
+        margin: 10px;
+    }
+    
+    @media (min-width: 768px) {
+        .modal-dialog {
+            margin: 1.75rem auto;
+        }
+    }
+    
+    .modal-content {
+        border-radius: 12px;
+        border: none;
+    }
+    
+    /* Responsive design avancé */
+    @media (max-width: 767.98px) {
+        /* Ajustements mobiles */
+        .container-fluid {
+            padding-left: 10px !important;
+            padding-right: 10px !important;
+        }
+        
+        /* Cacher les éléments non essentiels sur mobile */
+        .d-none-mobile {
+            display: none !important;
+        }
+        
+        /* Ajuster les cartes */
+        .card-body {
+            padding: 12px !important;
+        }
+        
+        /* Boutons plus compacts */
+        .btn-sm {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.75rem;
+        }
+        
+        /* Table responsive avec scroll horizontal */
+        .table-responsive {
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 0 -10px;
+            padding: 0 10px;
+        }
+        
+        /* Ajuster les modals */
+        .modal-dialog {
+            max-width: 95%;
+            margin: 10px auto;
+        }
+        
+        .modal-body {
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+        
+        /* Min-width pour le contenu texte */
+        .min-width-0 {
+            min-width: 0;
+        }
+        
+        /* Text truncation */
+        .text-truncate {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+    
+    @media (max-width: 575.98px) {
+        /* Extra small devices */
+        .table-responsive {
+            font-size: 0.75rem;
+        }
+        
+        .btn {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.7rem;
+        }
+        
+        .badge {
+            font-size: 0.65rem;
+            padding: 0.25em 0.5em;
+        }
+        
+        .modal-dialog {
+            margin: 5px;
+            max-width: 98%;
+        }
+        
+        /* Colonnes en flex sur très petits écrans */
+        .col-xs-6 {
+            flex: 0 0 50%;
+            max-width: 50%;
+        }
+        
+        /* Espacement réduit */
+        .g-2 {
+            gap: 8px !important;
+        }
+        
+        .py-3 {
+            padding-top: 12px !important;
+            padding-bottom: 12px !important;
+        }
+    }
+    
+    /* Landscape mode pour mobiles */
+    @media (max-width: 767.98px) and (orientation: landscape) {
+        .modal-dialog {
+            max-height: 85vh;
+        }
+        
+        .modal-body {
+            max-height: 60vh;
+        }
+    }
+    
+    /* Pour les tablettes en mode portrait */
+    @media (min-width: 768px) and (max-width: 991.98px) {
+        .table th,
+        .table td {
+            padding: 10px;
+        }
+        
+        .btn {
+            padding: 0.375rem 0.75rem;
+            font-size: 0.85rem;
+        }
+    }
+    
+    /* Animations */
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    
+    .facture-row {
+        animation: fadeIn 0.3s ease-out;
+    }
+    
+    /* Custom scrollbar pour table responsive */
+    .table-responsive::-webkit-scrollbar {
+        height: 4px;
+        width: 4px;
+    }
+    
+    .table-responsive::-webkit-scrollbar-track {
+        background: #f1f1f1;
+        border-radius: 10px;
+    }
+    
+    .table-responsive::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 10px;
+    }
+    
+    .table-responsive::-webkit-scrollbar-thumb:hover {
+        background: #555;
+    }
+    
+    /* Classes pour les états de chargement */
+    .loading {
+        position: relative;
+        pointer-events: none;
+        opacity: 0.7;
+    }
+    
+    .loading::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 20px;
+        height: 20px;
+        margin: -10px 0 0 -10px;
+        border: 2px solid #f3f3f3;
+        border-top: 2px solid #3498db;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+    }
+    
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+    
+    /* Optimisation pour la performance */
+    .will-change-transform {
+        will-change: transform;
+    }
+    
+    /* Media print */
+    @media print {
+        .card,
+        .table-responsive,
+        .modal-content {
+            box-shadow: none !important;
+            border: 1px solid #ddd !important;
+        }
+        
+        .btn,
+        .dropdown,
+        .modal-footer {
+            display: none !important;
+        }
+    }
+</style>
+{% endblock %}

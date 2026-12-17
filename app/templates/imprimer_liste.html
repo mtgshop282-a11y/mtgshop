@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>{{ titre }} · {{ g.site.nom }}</title>
+<style>body{font:14px system-ui}table{width:100%;border-collapse:collapse}th,td{padding:6px;text-align:left;border:1px solid #aaa}tr{break-inside:avoid}@media print{button{display:none}}</style></head>
+<body><h1>{{ g.site.nom }} · {{ titre }}</h1>
+<button onclick="print()">Imprimer</button>
+<table><thead><tr>{% for col in entetes %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+<tbody>{% for ligne in lignes %}<tr>{% for val in ligne %}<td>{{ val.strftime('%d/%m/%Y %H:%M') if val.strftime is defined else val if val is not none else '' }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+<script>window.addEventListener('load',()=>window.print());</script></body></html>

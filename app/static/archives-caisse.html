@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Archives locales · MKM Shop</title>
+<style>body{max-width:44rem;margin:5vh auto;padding:1rem;font:1rem/1.6 system-ui;color:#163453}
+input,select,button{display:block;margin:.5rem 0;padding:.6rem;font:inherit;max-width:100%}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef4fa;padding:1rem}</style>
+<h1>Archives locales</h1>
+<p>La caisse fonctionne désormais en ligne. Cette page permet uniquement de consulter les anciens tickets en attente sur cet appareil. Vérifiez les factures, paiements et dépenses avant toute ressaisie.</p>
+<a href="/ventes">Retour aux ventes</a>
+<form hidden><label>Ancien profil<select id="profil"></select></label>
+<label>Mot de passe local<input type="password" required autocomplete="off" id="secret"></label>
+<button>Consulter les tickets en attente</button></form>
+<pre id="resultat" role="status"></pre>
+<script src="/static/js/archives-caisse.js"></script></html>

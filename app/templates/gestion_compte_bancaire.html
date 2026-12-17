@@ -1,0 +1,14 @@
+{% extends "layout.html" %}
+
+{% block title %}Compte bancaire - MKM Shop{% endblock %}
+
+{% block content %}
+    {% set t_titre = "Compte bancaire" %}
+    {% set t_icone = "fa-university" %}
+    {% set t_action = url_for('routes.gestion_compte_bancaire') %}
+    {% set t_libelle_solde = "Solde du compte" %}
+    {% set t_type_entree, t_label_entree = "depot", "Dépôt" %}
+    {% set t_type_sortie, t_label_sortie = "retrait", "Retrait" %}
+    {% set t_titre_impression = "Historique des opérations bancaires" %}
+    {% include "partials/tresorerie.html" %}
+{% endblock %}

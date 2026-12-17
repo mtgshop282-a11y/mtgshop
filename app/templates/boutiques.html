@@ -1,0 +1,118 @@
+{% extends 'layout.html' %}
+{% block title %}Mes boutiques{% endblock %}
+{% macro coordonnees(site=none) %}
+{% set edition = site is not none %}
+{% set valeurs = request.form if request.endpoint == ('reseau.identite' if edition else 'reseau.creer') else (site or {}) %}
+<div class="row g-2 mb-3">
+{% for champ, titre, taille, type in [
+    ('nom','Nom de la boutique',100,'text'), ('adresse','Adresse',160,'text'),
+    ('numero_impot','Numéro d’impôt',64,'text'), ('telephone','Numéro de téléphone',64,'tel')] %}
+<label class="col-12 {{ 'col-md-6' if edition else '' }}">{{ titre }}
+<input class="form-control mt-1" type="{{ type }}" name="{{ champ }}" required maxlength="{{ taille }}"
+       value="{{ valeurs[champ] or '' }}" {% if champ=='telephone' %}placeholder="Ex. +243 000 000 000"{% endif %}>
+</label>
+{% endfor %}
+</div>
+{% endmacro %}
+{% block content %}
+{% for niveau, message in get_flashed_messages(with_categories=true) %}
+<div class="alert alert-{{ niveau }}" role="status">{{ message }}</div>
+{% endfor %}
+{% macro sites(exclure=None) %}
+{% for b in g.sites.values() if b.id != exclure %}<option value="{{ b.id }}">{{ b.nom }}</option>{% endfor %}
+{% endmacro %}
+<div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+<h2 class="mb-0"><i class="fas fa-shop"></i> Mes boutiques</h2>
+<a class="btn btn-outline-primary" href="/gestion_utilisateurs">Gérer les employés</a>
+</div>
+<div class="card mb-3">
+<div class="card-header d-flex align-items-center flex-wrap gap-3 justify-content-between">
+<h5 class="mb-0">Résultats du réseau · USD</h5>
+<form class="d-flex flex-wrap align-items-end gap-2" method="get">
+<label>Du<input class="form-control form-control-sm" name="debut" value="{{ debut }}" required type="date"></label>
+<label>Au<input class="form-control form-control-sm" name="fin" value="{{ fin }}" required type="date"></label>
+<button class="btn btn-primary btn-sm">Afficher</button>
+</form></div>
+<div class="table-responsive">
+<table class="table mb-0 align-middle text-end">
+<thead><tr><th class="text-start">Boutique</th><th>Magasin</th><th>Dépôt</th><th>Ventes</th><th>Résultat</th><th>Créances</th><th>Caisse</th><th></th></tr></thead>
+<tbody>{% for ligne in lignes %}
+<tr><td class="text-start fw-semibold">{{ ligne[0].nom }}
+{% set incomplet = not (ligne[0].adresse and ligne[0].numero_impot and ligne[0].telephone) %}
+{% if incomplet %}
+<small class="d-block text-warning">Coordonnées à compléter</small>{% endif %}</td>
+{% for m in ligne[1:] %}<td>{{ m if loop.index<=2 else '%.2f'|format(m) }}</td>{% endfor %}
+<td>{% if ligne[0].id == g.site_id %}<span class="badge bg-success">Active</span>
+{% if incomplet %}<a class="btn btn-outline-primary btn-sm" href="#coordonnees">Compléter</a>{% endif %}
+{% else %}
+<form method="post" action="/boutiques/choisir" data-sans-ajax>
+<input type="hidden" name="site" value="{{ ligne[0].id }}">
+{% if incomplet %}<button class="btn btn-outline-primary btn-sm" name="action" value="coordonnees">Compléter</button>{% endif %}
+<button class="btn btn-outline-primary btn-sm">Ouvrir</button></form>
+{% endif %}</td></tr>{% endfor %}</tbody>
+<tfoot><tr class="fw-bold"><td class="text-start">Ensemble</td>{% for m in totaux %}<td>{{ m if loop.index<=2 else '%.2f'|format(m) }}</td>{% endfor %}<td></td></tr></tfoot>
+</table></div>
+<p class="small text-muted m-3">Ventes et résultats de la période. Les stocks, les créances et la caisse correspondent aux soldes actuels.</p>
+</div>
+<div class="row g-3 mb-3">
+<div class="col-lg-5">
+<form method="post" action="/boutiques/creer" data-sans-ajax class="card card-body h-100">
+<h5>Nouvelle boutique</h5>
+<p class="small text-muted">Les quatre champs sont obligatoires et figurent sur les tickets.</p>
+{{ coordonnees() }}
+<label class="mb-3"><input class="form-check-input me-1" type="checkbox" name="copier" checked> Copier le catalogue de {{ g.site.nom }} avec des quantités nulles</label>
+<button class="btn btn-primary mt-auto">Créer la boutique</button>
+</form></div>
+<div class="col-lg-7">
+<form method="post" action="/boutiques/transferer" data-sans-ajax class="card card-body h-100">
+<h5>Transfert depuis {{ g.site.nom }}</h5>
+{% if g.sites|length>1 %}
+<label>Produit en magasin<select class="form-select mt-1" name="produit" required>
+<option value="">Sélectionner un article</option>
+{% for p in produits if p.quantite>0 %}<option value="{{ p.id }}">{{ p.nom }} · {{ p.quantite }} disponibles</option>{% endfor %}
+</select></label>
+<div class="row g-2 my-2"><label class="col-sm-8">Destination<select class="form-select" name="site">{{ sites(g.site_id) }}</select></label>
+<label class="col-sm-4">Quantité<input class="form-control" name="quantite" type="number" min="1" required></label></div>
+<button class="btn btn-outline-primary mt-auto">Transférer entre magasins</button>
+{% else %}<p class="text-muted">Créez un second point de vente pour activer les transferts.</p>{% endif %}
+</form></div></div>
+{% set incomplet = not (g.site.adresse and g.site.numero_impot and g.site.telephone) %}
+<details class="card card-body mb-3" id="coordonnees" {% if incomplet or request.endpoint == 'reseau.identite' %}open{% endif %}>
+<summary class="fw-semibold">Coordonnées de la boutique active · {{ g.site.nom }}</summary>
+{% if incomplet %}<p class="text-warning mt-2">Complétez les coordonnées à imprimer sur les tickets.</p>{% endif %}
+<form method="post" action="/boutiques/identite" data-sans-ajax class="mt-3">
+{{ coordonnees(g.site) }}
+<button class="btn btn-outline-primary">Mettre à jour</button>
+</form></details>
+<section class="card card-body mb-3">
+<h5>Accès par boutique</h5>
+<p class="small text-muted">Les administrateurs accèdent à tout le réseau. Un nouvel employé rejoint la boutique active. Un changement de site principal conserve ses droits principaux et retire son ancien accès principal.</p>
+{% if utilisateurs.values()|rejectattr('role','equalto','admin')|list %}
+<form action="/boutiques/acces" method="post" data-sans-ajax>
+<div class="row g-2 align-items-end">
+<label class="col-lg-4">Employé et site principal<select name="utilisateur" class="form-select">{% for u in utilisateurs.values() if not u.is_admin() %}<option value="{{ u.id }}">{{ u.email }} · {{ g.sites[u.boutique_id].nom }}</option>{% endfor %}</select></label>
+<label class="col-lg-4">Boutique<select name="site" class="form-select">{{ sites() }}</select></label>
+<label class="col-lg-4">Action<select name="choix" class="form-select"><option value="secondaire">Définir les droits secondaires</option><option value="principal">Changer le site principal</option><option value="retirer">Retirer l’accès secondaire</option></select></label>
+</div>
+<div class="row my-3">{% for code, nom in droits.items() %}<label class="col-md-4 my-1"><input type="checkbox" name="droits" value="{{ code }}" class="form-check-input"> {{ nom }}</label>{% endfor %}</div>
+<button class="btn btn-primary">Enregistrer les accès</button>
+</form>
+{% for a in acces %}<div class="mt-3 border-top pt-2"><strong>{{ utilisateurs[a.utilisateur_id].email }} · {{ g.sites[a.boutique_id].nom }}</strong>
+{% for droit in a.droits %}<span class="badge bg-secondary">{{ droits.get(droit,droit) }}</span>{% endfor %}</div>{% endfor %}
+{% endif %}
+</section>
+<section class="card mb-3">
+<h5 class="card-header">Sessions ouvertes</h5>
+<div class="table-responsive"><table class="table mb-0 align-middle">
+<thead><tr><th>Compte</th><th>Connexion UTC</th><th>Appareil</th><th>Action</th></tr></thead>
+<tbody>{% for a in appareils %}<tr><td>{{ utilisateurs[a.utilisateur_id].email }}</td><td>{{ a.connexion.strftime('%d/%m/%Y %H:%M') }}</td>
+<td><div class="text-wrap small" style="max-width:380px">{{ a.nom }}</div><strong>{{ a.id[:8] }}</strong></td>
+<td>{% if a.id == g.poste.id %}Cette session{% else %}<form action="/boutiques/revoquer" method="post" data-sans-ajax>
+<input type="hidden" name="poste" value="{{ a.id }}"><button class="btn btn-sm btn-outline-danger">Déconnecter</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="small text-muted m-3">La déconnexion prend effet au prochain contact avec le serveur. Elle ne supprime pas les données sur l’appareil.</p></section>
+<details class="card"><summary class="card-header" style="display:list-item;list-style-position:inside;cursor:pointer">Journal du réseau · 100 derniers événements</summary>
+<div class="table-responsive"><table class="table mb-0">
+<thead><tr><th>Date UTC</th><th>Boutique</th><th>Compte</th><th>Session</th><th>Opération</th></tr></thead>
+<tbody>{% for e in journal %}<tr><td>{{ e.date.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ g.sites[e.boutique_id].nom }}</td><td>{{ e.auteur }}</td><td>{{ (e.appareil or '')[:8] }}</td><td>{{ e.action }}</td></tr>{% endfor %}</tbody></table></div></details>
+{% endblock %}

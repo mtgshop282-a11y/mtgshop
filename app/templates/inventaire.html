@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{% block title %}Inventaire et transferts{% endblock %}
+{% block content %}
+{% for categorie, message in get_flashed_messages(with_categories=true) %}
+<div class="alert alert-{{ categorie }}" role="status">{{ message }}</div>
+{% endfor %}
+<h2><i class="fas fa-right-left"></i> Inventaire et transferts</h2>
+<p class="text-muted">Le stock libre au dépôt exclut les commandes en attente et en préparation.</p>
+<div class="row g-3 align-items-start">
+<section class="col-12 col-xl-8">
+<div class="card">
+<div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+<h5>Disponibilités</h5>
+<label class="form-check-label small"><input type="checkbox" class="form-check-input" id="filtre-appro"> À réapprovisionner</label>
+<input class="form-control w-auto" type="search" id="filtre-stock" placeholder="Nom ou code-barres" aria-label="Filtrer les produits">
+</div>
+<div class="table-responsive" style="max-height: 500px">
+<table class="table align-middle mb-0">
+<thead class="sticky-top"><tr><th>Produit</th><th>Magasin</th><th>Dépôt</th><th>Réservé</th><th>Libre au dépôt</th></tr></thead>
+<tbody id="liste-stock">
+{% for p in produits %}
+{% set dep = p.quantite_depot or 0 %}{% set reserve = reserves.get(p.id,0) %}
+<tr data-produit="{{ p.id }}" data-seuil="{{ p.seuil }}" data-mag="{{ p.quantite }}" data-dep="{{ dep }}" data-libre="{{ dep-reserve }}">
+<td><button type="button" class="btn btn-link text-start p-0 fw-semibold">{{ p.nom }}</button>
+<small class="d-block text-muted">{{ p.code_barres or '' }}</small></td>
+<td><span class="badge bg-{{ 'danger' if not p.quantite else 'warning' if p.quantite <= p.seuil else 'success' }}">{{ p.quantite }}</span><small class="d-block text-muted">Seuil {{ p.seuil }}</small></td>
+<td>{{ dep }}</td><td>{{ reserve }}</td><td class="fw-bold">{{ dep-reserve }}</td>
+</tr>
+{% else %}<tr><td colspan="5">Catalogue vide</td></tr>{% endfor %}
+</tbody></table></div></div>
+</section>
+<section class="col-12 col-xl-4">
+<form class="card card-body" method="post" data-sans-ajax action="{{ url_for('routes.inventaire') }}" id="operation-stock">
+<h5 id="article-stock">Sélectionnez un produit</h5>
+<p class="small text-muted" id="detail-stock">Cliquez sur son nom dans la liste.</p>
+<input type="hidden" name="produit_id"><input type="hidden" name="magasin"><input type="hidden" name="depot">
+<p class="small text-primary" id="suggestion-stock" hidden></p>
+<fieldset disabled>
+<label class="form-label w-100">Opération
+<select class="form-select mt-1" name="operation">
+<option value="vers_magasin">Dépôt → Magasin</option>
+<option value="vers_depot">Magasin → Dépôt</option>
+<option value="compter_magasin">Inventaire du magasin</option>
+<option value="compter_depot">Inventaire du dépôt</option>
+</select></label>
+<label class="form-label w-100"><span id="nature-stock">Quantité à transférer</span>
+<input class="form-control mt-1" name="quantite" type="number" min="1" required></label>
+<label class="form-label w-100">Motif
+<input class="form-control mt-1" name="motif" maxlength="200" placeholder="Obligatoire pour un inventaire"></label>
+<button class="btn btn-primary w-100 mt-2">Valider le mouvement</button>
+<a class="btn btn-link w-100 mt-1" id="voir-mouvements">Historique de cet article</a>
+</fieldset>
+</form>
+</section></div>
+<section class="card mt-4" id="historique">
+<div class="card-header d-flex justify-content-between flex-wrap"><h5>50 derniers mouvements</h5>
+{% if selection %}<a href="/inventaire#historique">Tous les produits</a>{% endif %}</div>
+<div class="table-responsive"><table class="table mb-0"><thead><tr><th>Date UTC</th><th>Article</th><th>Lieu</th><th>Variation</th><th>Motif</th><th>Opérateur</th></tr></thead>
+<tbody>{% for date, lieu, sens, m in historique %}
+<tr><td>{{ date.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ m.produit.nom }}</td><td>{{ lieu }}</td>
+<td class="{{ 'text-success' if sens=='entree' else 'text-danger' }}">{{ '+' if sens=='entree' else '−' }}{{ m.quantite }}</td>
+<td>{{ m.description or '—' }}</td><td>{{ m.operateur or '—' }}</td></tr>
+{% else %}<tr><td colspan="6">Aucun mouvement enregistré.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/inventaire.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,35 @@
+# Core Flask framework
+Flask==2.3.3
+Werkzeug==2.3.7
+Jinja2==3.1.2
+itsdangerous==2.2.0
+click==8.1.7
+MarkupSafe==3.0.2
+
+# Database & ORM
+SQLAlchemy==2.0.21
+Flask-SQLAlchemy==3.0.5
+Flask-Migrate==4.0.7
+psycopg2-binary==2.9.10   # PostgreSQL driver (production-ready)
+
+# Authentication & Security
+Flask-Login==0.6.2
+Flask-Bcrypt==1.0.1
+
+# Real-time communication
+Flask-SocketIO==5.4.1
+python-socketio==5.11.4
+python-engineio==4.10.1
+simple-websocket==1.1.0
+
+# Utilities
+requests==2.31.0
+python-dotenv==1.0.0
+
+# Deployment
+APScheduler==3.10.4  # used by keep_alive_advanced.py
+gunicorn==21.2.0
+
+Pillow==10.0.1
+openpyxl==3.1.5
+reportlab==4.4.3

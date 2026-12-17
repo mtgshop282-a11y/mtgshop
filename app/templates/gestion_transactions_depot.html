@@ -1,0 +1,206 @@
+{% extends "layout.html" %}
+
+{% block title %}Transactions du dépôt - MKM Shop{% endblock %}
+
+{% block content %}
+{% set stock_depot_total = produits|sum(attribute='quantite_depot') %}
+
+<h2 class="mb-4"><i class="fas fa-right-left"></i> Transactions du dépôt</h2>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flash-stack">
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer"></button>
+            </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+{% endwith %}
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-4">
+        <div class="card kpi kpi-1 h-100"><div class="card-body">
+            <i class="fas fa-warehouse"></i>
+            <small>Unités en stock au dépôt</small>
+            <div class="kpi-value">{{ stock_depot_total or 0 }}</div>
+            <div class="small mt-1">{{ produits|selectattr('quantite_depot')|list|length }} produits présents</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-4">
+        <div class="card kpi kpi-4 h-100"><div class="card-body">
+            <i class="fas fa-arrow-down"></i>
+            <small>Unités entrées</small>
+            <div class="kpi-value text-success">+{{ nb_entrees }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-4">
+        <div class="card kpi kpi-6 h-100"><div class="card-body">
+            <i class="fas fa-arrow-up"></i>
+            <small>Unités sorties</small>
+            <div class="kpi-value text-danger">−{{ nb_sorties }}</div>
+        </div></div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Formulaire -->
+    <div class="col-12 col-lg-4">
+        <div class="card" style="position: sticky; top: 80px;">
+            <div class="card-header"><h5><i class="fas fa-plus-circle me-2"></i>Nouveau mouvement</h5></div>
+            <div class="card-body">
+                <form id="transactionProduitForm" action="{{ url_for('routes.ajouter_transaction_depot') }}" method="POST">
+                    <label class="form-label">Produit</label>
+                    <button type="button" class="btn btn-outline-secondary w-100 justify-content-between mb-1" data-bs-toggle="modal" data-bs-target="#produitModal" id="choixProduit">
+                        <span id="nom_produit_label" class="text-truncate">Choisir un produit…</span>
+                        <i class="fas fa-magnifying-glass ms-2"></i>
+                    </button>
+                    <div class="small text-muted mb-3" id="stockProduit">&nbsp;</div>
+                    <input type="hidden" id="produit_id" name="produit_id" required>
+
+                    <label class="form-label">Type de mouvement</label>
+                    <div class="btn-group w-100 mb-3" role="group">
+                        <input type="radio" class="btn-check" name="type_transaction" id="type_entree" value="entree" checked>
+                        <label class="btn btn-outline-success" for="type_entree"><i class="fas fa-arrow-down me-1"></i> Entrée</label>
+                        <input type="radio" class="btn-check" name="type_transaction" id="type_sortie" value="sortie">
+                        <label class="btn btn-outline-danger" for="type_sortie"><i class="fas fa-arrow-up me-1"></i> Sortie</label>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="quantite" class="form-label">Quantité</label>
+                        <input type="number" class="form-control" id="quantite" name="quantite" min="1" step="1" placeholder="0" required>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="description" class="form-label">Description</label>
+                        <textarea class="form-control" id="description" name="description" rows="3" placeholder="Ex. : réception fournisseur, transfert vers la boutique…"></textarea>
+                    </div>
+
+                    <div class="alert alert-danger py-2 small d-none" id="erreurProduit">Choisissez d'abord un produit.</div>
+                    <button type="submit" class="btn btn-primary w-100"><i class="fas fa-check me-1"></i> Enregistrer le mouvement</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Historique -->
+    <div class="col-12 col-lg-8">
+        <div class="card">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h5><i class="fas fa-list me-2"></i>Historique <span class="badge bg-secondary ms-1" id="compteurLignes">{{ nav.total }}</span></h5>
+                <div class="d-flex gap-2">
+                    <script defer src="{{ url_for('static',filename='js/listes.js') }}"></script>
+<button type="button" class="btn btn-primary btn-sm" id="appliquerListe">Appliquer</button>
+<button type="button" id="resetFilters" class="btn btn-sm btn-outline-secondary"><i class="fas fa-rotate-left me-1"></i> Réinitialiser</button>
+                    <button type="button" id="printButton" class="btn btn-sm btn-outline-secondary"><i class="fas fa-print me-1"></i> Imprimer</button>
+                </div>
+            </div>
+            <div class="card-body border-bottom">
+                <div class="row g-2">
+                    <div class="col-12 col-md-4">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="fas fa-search"></i></span>
+                            <input type="text" id="recherche" class="form-control" placeholder="Produit, description…">
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3"><input type="date" id="dateDebut" class="form-control form-control-sm" aria-label="Date de début"></div>
+                    <div class="col-6 col-md-3"><input type="date" id="dateFin" class="form-control form-control-sm" aria-label="Date de fin"></div>
+                    <div class="col-12 col-md-2">
+                        <select id="filtreType" class="form-select form-select-sm" aria-label="Type">
+                            <option value="">Tous</option>
+                            <option value="entree">Entrées</option>
+                            <option value="sortie">Sorties</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr><th>Date</th><th>Produit</th><th>Type</th><th>Description</th><th class="text-end">Quantité</th></tr>
+                    </thead>
+                    <tbody id="corpsTable">
+                        {% for t in transactions %}
+                        {% set entree = t.type_transaction == 'entree' %}
+                        <tr data-type="{{ t.type_transaction }}" data-date="{{ t.date_transaction.strftime('%Y-%m-%d') }}">
+                            <td class="text-nowrap">{{ t.date_transaction.strftime('%d/%m/%Y') }} <span class="text-muted small ms-1">{{ t.date_transaction.strftime('%H:%M') }}</span></td>
+                            <td class="fw-semibold">{{ t.produit.nom if t.produit else 'Produit supprimé' }}</td>
+                            <td>
+                                {% if entree %}<span class="badge bg-success"><i class="fas fa-arrow-down me-1"></i>Entrée</span>
+                                {% else %}<span class="badge bg-danger"><i class="fas fa-arrow-up me-1"></i>Sortie</span>{% endif %}
+                            </td>
+                            <td class="text-muted">{{ t.description or '—' }}</td>
+                            <td class="text-end fw-semibold {{ 'text-success' if entree else 'text-danger' }}">{{ '+' if entree else '−' }}{{ t.quantite }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>{% include 'partials/pagination.html' %}
+            <div id="aucunResultat" class="empty-state" {% if transactions %}style="display: none;"{% endif %}>
+                <i class="fas fa-magnifying-glass d-block"></i>
+                {% if transactions %}Aucun mouvement ne correspond à vos filtres.{% else %}Aucun mouvement enregistré pour le moment.{% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Choix du produit -->
+<div class="modal fade" id="produitModal" tabindex="-1" aria-labelledby="produitModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="produitModalLabel">Choisir un produit</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div class="input-group mb-3">
+                    <span class="input-group-text"><i class="fas fa-search"></i></span>
+                    <input type="text" id="rechercheProduit" class="form-control" placeholder="Rechercher un produit…" autocomplete="off">
+                </div>
+                <div id="listeProduits" class="list-group">
+                    {% for produit in produits %}
+                    <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                            data-id="{{ produit.id }}" data-nom="{{ produit.nom }}" data-stock="{{ produit.quantite_depot or 0 }}">
+                        <span class="fw-semibold">{{ produit.nom }}</span>
+                        <span class="badge {{ 'bg-success' if (produit.quantite_depot or 0) > 0 else 'bg-secondary' }}">{{ produit.quantite_depot or 0 }} au dépôt</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // ----- Choix du produit -----
+    const modalEl = document.getElementById('produitModal');
+    const rechercheProduit = document.getElementById('rechercheProduit');
+    const produits = Array.from(document.querySelectorAll('#listeProduits [data-id]'));
+    modalEl.addEventListener('shown.bs.modal', () => rechercheProduit.focus());
+    rechercheProduit.addEventListener('input', () => {
+        const q = rechercheProduit.value.toLowerCase();
+        produits.forEach(p => p.classList.toggle('d-none', !p.dataset.nom.toLowerCase().includes(q)));
+    });
+    produits.forEach(p => p.addEventListener('click', () => {
+        document.getElementById('produit_id').value = p.dataset.id;
+        document.getElementById('nom_produit_label').textContent = p.dataset.nom;
+        document.getElementById('stockProduit').textContent = `Stock actuel au dépôt : ${p.dataset.stock}`;
+        document.getElementById('erreurProduit').classList.add('d-none');
+        bootstrap.Modal.getInstance(modalEl).hide();
+    }));
+    document.getElementById('transactionProduitForm').addEventListener('submit', e => {
+        if (!document.getElementById('produit_id').value) {
+            e.preventDefault();
+            document.getElementById('erreurProduit').classList.remove('d-none');
+        }
+    });
+
+    // ----- Filtres de l'historique -----
+});
+</script>
+{% endblock %}

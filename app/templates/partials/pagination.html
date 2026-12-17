@@ -1,0 +1,11 @@
+<nav aria-label="Pages de résultats" class="d-flex align-items-center flex-wrap gap-2 p-3 border-top bg-body">
+    <span class="me-auto small">{{ nav.offset+1 if nav.total else 0 }}–{{ nav.fin }} sur {{ nav.total }}</span>
+    <div class="btn-group btn-group-sm" aria-label="Lignes par page">
+        {% for n in [25,50] %}<a href="{{ nav.lien(1,n) }}" class="btn btn-outline-primary {{ 'active' if n==nav.taille else '' }}" aria-label="{{ n }} lignes par page">{{ n }}</a>{% endfor %}
+    </div>
+    <div class="btn-group btn-group-sm">
+        {% if nav.page>1 %}<a class="btn btn-outline-secondary" href="{{ nav.lien(1) }}" aria-label="Première page">«</a><a class="btn btn-outline-secondary" href="{{ nav.lien(nav.page-1) }}">Précédente</a>{% endif %}
+        <span class="btn btn-light disabled" aria-current="page">{{ nav.page }} / {{ nav.pages }}</span>
+        {% if nav.page<nav.pages %}<a class="btn btn-outline-secondary" href="{{ nav.lien(nav.page+1) }}">Suivante</a><a class="btn btn-outline-secondary" href="{{ nav.lien(nav.pages) }}" aria-label="Dernière page">»</a>{% endif %}
+    </div>
+</nav>

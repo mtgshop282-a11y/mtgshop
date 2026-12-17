@@ -1,0 +1,113 @@
+{% extends "layout.html" %}
+
+{% block title %}Mon profil - MKM Shop{% endblock %}
+
+{% block content %}
+{% set photo = url_for('static', filename=user.photo if user.photo else 'uploads/default.png') %}
+
+<h2 class="mb-4"><i class="fas fa-user"></i> Mon profil</h2>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flash-stack">
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer"></button>
+            </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+{% endwith %}
+
+<form method="POST" enctype="multipart/form-data" id="profileForm">
+<div class="row g-4">
+    <!-- Carte d'identité -->
+    <div class="col-12 col-lg-4">
+        <div class="card text-center">
+            <div class="card-body py-4">
+                <div class="position-relative d-inline-block mb-3">
+                    <img src="{{ photo }}" alt="Photo de profil" id="photoPreview"
+                         class="rounded-circle border" style="width: 112px; height: 112px; object-fit: cover;">
+                    <label for="photo" class="btn btn-primary btn-sm rounded-circle position-absolute bottom-0 end-0 p-0"
+                           style="width: 34px; height: 34px;" title="Changer la photo">
+                        <i class="fas fa-camera"></i>
+                    </label>
+                </div>
+                <h5 class="mb-0">{{ user.firstname or '' }} {{ user.lastname or '' }}</h5>
+                <div class="text-muted small mb-2">{{ user.email }}</div>
+                <span class="badge bg-primary text-capitalize">{{ user.role }}</span>
+                <input type="file" class="d-none" id="photo" name="photo" accept="image/png,image/jpeg">
+                <div class="small text-muted mt-3" id="photoName">JPG ou PNG, 5 Mo maximum</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Formulaire -->
+    <div class="col-12 col-lg-8 d-flex flex-column gap-4">
+        <div class="card">
+            <div class="card-header"><h5><i class="fas fa-id-card me-2"></i>Informations personnelles</h5></div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="firstname" class="form-label">Prénom</label>
+                        <input type="text" class="form-control" id="firstname" name="firstname" value="{{ user.firstname or '' }}" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="lastname" class="form-label">Nom</label>
+                        <input type="text" class="form-control" id="lastname" name="lastname" value="{{ user.lastname or '' }}" required>
+                    </div>
+                    <div class="col-12">
+                        <label for="email" class="form-label">Adresse email</label>
+                        <input type="email" class="form-control" id="email" name="email" value="{{ user.email }}" autocomplete="username" required>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h5><i class="fas fa-lock me-2"></i>Mot de passe</h5></div>
+            <div class="card-body">
+                <p class="text-muted small">Laissez ces champs vides pour conserver votre mot de passe actuel.</p>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="password" class="form-label">Nouveau mot de passe</label>
+                        <input type="password" class="form-control" id="password" name="password" autocomplete="new-password" minlength="4">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="password_confirm" class="form-label">Confirmer le mot de passe</label>
+                        <input type="password" class="form-control" id="password_confirm" autocomplete="new-password">
+                        <div class="invalid-feedback">Les deux mots de passe ne correspondent pas.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <a href="{{ url_for('routes.index') }}" class="btn btn-outline-secondary">Annuler</a>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-check me-1"></i> Enregistrer les modifications</button>
+        </div>
+    </div>
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const champPhoto = document.getElementById('photo');
+    champPhoto.addEventListener('change', () => {
+        const fichier = champPhoto.files[0];
+        if (!fichier) return;
+        document.getElementById('photoName').textContent = fichier.name;
+        document.getElementById('photoPreview').src = URL.createObjectURL(fichier);
+    });
+
+    const mdp = document.getElementById('password');
+    const confirmation = document.getElementById('password_confirm');
+    document.getElementById('profileForm').addEventListener('submit', e => {
+        const different = mdp.value !== confirmation.value;
+        confirmation.classList.toggle('is-invalid', different);
+        if (different) { e.preventDefault(); confirmation.focus(); }
+    });
+</script>
+{% endblock %}

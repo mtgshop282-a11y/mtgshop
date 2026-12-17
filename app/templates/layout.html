@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0f172a">
+    <!-- Fondu entre les pages : déclaré ici pour être actif dès le début du chargement -->
+    <style>@view-transition { navigation: auto; } @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }</style>
+    <title>{% block title %}Gestion MKM{% endblock %}</title>
+    <link rel="icon" href="{{ url_for('static', filename='icones/favicon-64.png') }}">
+    <!-- Application installable (téléphone et ordinateur) -->
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icones/apple-touch-icon.png') }}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="MKM Shop">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+    <!-- Bootstrap 5 et Font Awesome (locaux) -->
+    <link href="{{ url_for('static', filename='css/bootstrap.min.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/all.min.css') }}" rel="stylesheet">
+
+    <!-- Police Inter (si Internet est indisponible, la police système prend le relais) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Thème global de l'application -->
+    <link href="{{ url_for('static', filename='css/style.css') }}?v=2.7" rel="stylesheet">
+
+    <!-- Préchargement des pages au survol / au toucher d'un lien (navigation quasi instantanée) -->
+    <script type="speculationrules">
+    {"prefetch": [{"where": {"and": [
+        {"href_matches": "/*"},
+        {"not": {"href_matches": "/logout"}},
+        {"not": {"href_matches": "/telecharger_base_donnees"}},
+        {"not": {"href_matches": "/api/*"}},
+        {"not": {"href_matches": "/static/*"}},
+        {"not": {"selector_matches": "[data-no-loading], [download], [target=_blank]"}}
+    ]}, "eagerness": "moderate"}]}
+    </script>
+    <!-- Envoi des formulaires sans rechargement : doit passer avant les scripts des pages -->
+    {% if g.site is defined %}
+    <meta name="mkm-site" content="{{ g.site.nom }}">
+    <meta name="mkm-contexte" content="{{ g.contexte }}">
+    <script src="/static/js/site-actif.js"></script>
+    {% endif %}
+    <script src="{{ url_for('static', filename='js/formulaires.js') }}?v=2.8"></script>
+
+    {% if request.endpoint == 'routes.ventes' %}
+    <style>
+        #panier-container, #finalisation-section, .panier-item { transition: all .2s ease; }
+        .panier-item:hover { background-color: var(--mkm-surface-2); }
+        .btn-action:hover { transform: translateY(-1px); box-shadow: var(--mkm-shadow-lg); }
+        .fade-in { animation: mkmFade .25s ease-in-out; }
+        #facture-content { max-height: 70vh; overflow-y: auto; }
+        #produitListModal { max-height: 400px; overflow-y: auto; }
+        .produit-item { cursor: pointer; transition: background-color .15s; }
+        .produit-item:hover { background-color: var(--mkm-primary-soft); }
+    </style>
+    {% endif %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/interface.css') }}">
+    <script src="{{ url_for('static', filename='js/interface.js') }}?v=2"></script>
+</head>
+<body>
+    {% if g.site is defined %}<template id="entete-boutique">{% include 'partials/entete_boutique.html' %}</template>{% endif %}
+    {% set ep = request.endpoint or '' %}
+    {% set photo_profil = url_for('static', filename=current_user.photo if current_user.is_authenticated and current_user.photo else 'uploads/default.png') %}
+
+    {# Macro : lien de navigation #}
+    {% macro nav_item(endpoint, href, icon, label, badge=None) -%}
+        <a href="{{ href }}" class="nav-link {% if request.endpoint == endpoint %}active{% endif %}">
+            <i class="fas {{ icon }}"></i><span>{{ label }}</span>
+            {% if badge %}<span class="badge bg-danger rounded-pill">{{ badge }}</span>{% endif %}
+        </a>
+    {%- endmacro %}
+
+    <!-- Overlay de chargement pour AJAX -->
+    <div class="loading-overlay" id="loading-overlay">
+        <div class="text-center">
+            <div class="spinner-border text-primary" style="width: 2.75rem; height: 2.75rem;" role="status">
+                <span class="visually-hidden">Chargement...</span>
+            </div>
+            <p class="mt-3 text-muted">Chargement en cours...</p>
+        </div>
+    </div>
+
+    <!-- ===================== Barre latérale ===================== -->
+    <aside class="sidebar" id="sidebar" aria-label="Navigation principale">
+        <div class="sidebar-brand">
+            <img src="{{ url_for('static', filename='uploads/logo.png') }}" alt="Logo MKM">
+            <div>
+                <div class="brand-name">MKM Shop</div>
+                <div class="brand-sub text-truncate" style="max-width:165px">{{ g.site.nom if g.site is defined else 'Gestion commerciale' }}</div>
+            </div>
+            <span class="close-menu" id="close-menu" role="button" aria-label="Fermer le menu"><i class="fas fa-times"></i></span>
+        </div>
+
+        <nav class="sidebar-nav">
+            {% if g.sites is defined and g.sites|length > 1 %}
+            <form action="/boutiques/choisir" method="post" class="px-2 my-2 d-flex gap-1" data-sans-ajax>
+                <select name="site" class="form-select form-select-sm" aria-label="Boutique active">
+                {% for s in g.sites.values() %}<option value="{{ s.id }}" {% if s.id == g.site_id %}selected{% endif %}>{{ s.nom }}</option>{% endfor %}
+                </select><button class="btn btn-primary btn-sm" aria-label="Changer de boutique"><i class="fas fa-arrow-right"></i></button>
+            </form>
+            {% endif %}
+            {{ nav_item('routes.index', '/', 'fa-gauge-high', 'Tableau de bord') }}
+
+            {% if current_user.is_authenticated %}
+
+                {# ---------- Ventes ---------- #}
+                {% if current_user.has_permission('gestion_ventes') or current_user.has_permission('voir_historique_vente') %}
+                    <div class="nav-section">Ventes</div>
+                    {% if current_user.has_permission('gestion_ventes') %}
+                        {{ nav_item('routes.ventes', '/ventes', 'fa-cash-register', 'Nouvelle vente') }}
+                    {% endif %}
+                    {% if current_user.has_permission('voir_historique_vente') %}
+                        {{ nav_item('routes.factures', '/factures', 'fa-file-invoice', 'Factures') }}
+                        {{ nav_item('routes.factures_credit', '/factures_credit', 'fa-hand-holding-dollar', 'Factures crédit', factures_credit_count if factures_credit_count > 0 else None) }}
+                        {{ nav_item('routes.historique_ventes', '/historique_ventes', 'fa-clock-rotate-left', 'Historique des ventes') }}
+                    {% endif %}
+                    {% if current_user.has_permission('gestion_ventes') %}
+                        {{ nav_item('routes.gestion_clients', '/gestion_clients', 'fa-user-group', 'Clients fidèles') }}
+                    {% endif %}
+                {% endif %}
+
+                {# ---------- Stock ---------- #}
+                {% set voir_stock = current_user.has_permission('gestion_produits') or current_user.has_permission('voir_stock_boutique') or current_user.has_permission('voir_stock_globale') %}
+                {% set voir_depot = current_user.has_permission('gestion_depot') or current_user.has_permission('voir_stock_depot') %}
+                {% if voir_stock or voir_depot %}
+                    <div class="nav-section">Stock</div>
+
+                    {% if voir_stock %}
+                        {% set produits_eps = ['routes.inventaire', 'routes.gestion_produits', 'routes.entrees_sorties', 'routes.stock_boutique', 'routes.stock_global', 'routes.produits_en_route'] %}
+                        <button type="button" class="nav-link nav-group-toggle {% if ep in produits_eps %}active has-active{% endif %}" data-group="produits" aria-expanded="{{ 'true' if ep in produits_eps else 'false' }}">
+                            <i class="fas fa-cubes"></i><span>Produits &amp; boutique</span><i class="fas fa-chevron-right chevron"></i>
+                        </button>
+                        <div class="nav-dropdown {% if ep in produits_eps %}open{% endif %}" id="nav-dropdown-produits">
+                            {% if current_user.has_permission('gestion_produits') %}
+                                {% if current_user.has_permission('gestion_depot') %}
+                                {{ nav_item('routes.inventaire', '/inventaire', 'fa-right-left', 'Inventaire et transferts') }}
+                                {% endif %}
+                                {{ nav_item('routes.gestion_produits', '/gestion_produits', 'fa-pen-to-square', 'Catalogue produits') }}
+                                {{ nav_item('routes.entrees_sorties', '/entrees_sorties', 'fa-right-left', 'Entrées et sorties') }}
+                                {{ nav_item('routes.produits_en_route', '/produits_en_route', 'fa-truck-fast', 'Produits en route') }}
+                            {% endif %}
+                            {% if current_user.has_permission('voir_stock_boutique') %}
+                                {{ nav_item('routes.stock_boutique', '/stock_boutique', 'fa-store', 'Stock boutique') }}
+                            {% endif %}
+                            {% if current_user.has_permission('voir_stock_globale') %}
+                                {{ nav_item('routes.stock_global', '/stock_global', 'fa-boxes-stacked', 'Stock global') }}
+                            {% endif %}
+                        </div>
+                    {% endif %}
+
+                    {% if voir_depot %}
+                        {% set depot_eps = ['routes.gestion_transactions_depot', 'routes.gestion_livraisons', 'routes.stock_depot', 'routes.livraisons_client'] %}
+                        <button type="button" class="nav-link nav-group-toggle {% if ep in depot_eps %}active has-active{% endif %}" data-group="depot" aria-expanded="{{ 'true' if ep in depot_eps else 'false' }}">
+                            <i class="fas fa-warehouse"></i><span>Dépôt</span><i class="fas fa-chevron-right chevron"></i>
+                        </button>
+                        <div class="nav-dropdown {% if ep in depot_eps %}open{% endif %}" id="nav-dropdown-depot">
+                            {% if current_user.has_permission('gestion_depot') %}
+                                {{ nav_item('routes.gestion_livraisons', '/gestion_livraisons', 'fa-truck', 'Livraisons') }}
+                                {{ nav_item('routes.gestion_transactions_depot', '/gestion_transactions_depot', 'fa-right-left', 'Transactions dépôt') }}
+                            {% endif %}
+                            {% if current_user.has_permission('voir_stock_depot') %}
+                                {{ nav_item('routes.stock_depot', '/stock_depot', 'fa-boxes-stacked', 'Stock au dépôt') }}
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                {% endif %}
+
+                {# ---------- Finances ---------- #}
+                {% if current_user.has_permission('gestion_caise') or current_user.has_permission('gestion_banque') or current_user.has_permission('voir_benefice') or current_user.has_permission('gestion_depenses_ordinaires') or current_user.has_permission('gestion_depenses_recurrentes') %}
+                    <div class="nav-section">Finances</div>
+                    {% if current_user.has_permission('gestion_caise') %}
+                        {{ nav_item('finance.caisse', '/finance/caisse', 'fa-scale-balanced', 'Clôture et virements') }}
+                        {{ nav_item('routes.gestion_caisse', '/gestion_caisse', 'fa-wallet', 'Caisse') }}
+                    {% endif %}
+                    {% if current_user.has_permission('gestion_banque') %}
+                        {{ nav_item('routes.gestion_compte_bancaire', '/gestion_compte_bancaire', 'fa-university', 'Compte bancaire') }}
+                    {% endif %}
+                    {% if current_user.has_permission('gestion_depenses_ordinaires') %}
+                        {{ nav_item('routes.gestion_depenses_ordinaires', '/depenses_ordinaires', 'fa-receipt', 'Dépenses ordinaires') }}
+                    {% endif %}
+                    {% if current_user.has_permission('gestion_depenses_recurrentes') %}
+                        {{ nav_item('routes.gestion_depenses_recurrentes', '/depenses_recurrentes', 'fa-repeat', 'Dépenses récurrentes') }}
+                    {% endif %}
+                    {% if current_user.has_permission('voir_benefice') %}
+                        {{ nav_item('finance.rapports', '/finance/rapports', 'fa-chart-column', 'Rapports financiers') }}
+                        {{ nav_item('routes.gestion_benefices', '/benefices', 'fa-chart-line', 'Bénéfices') }}
+                    {% endif %}
+                {% endif %}
+
+                {# ---------- Administration ---------- #}
+                <div class="nav-section">Administration</div>
+                {% if current_user.is_admin() %}
+                    {{ nav_item('reseau.boutiques', '/boutiques', 'fa-shop', 'Mes boutiques') }}
+                    {{ nav_item('routes.gestion_utilisateurs', '/gestion_utilisateurs', 'fa-users-gear', 'Utilisateurs') }}
+                    <a href="{{ url_for('routes.telecharger_base_donnees') }}" class="nav-link" data-no-loading>
+                        <i class="fas fa-database"></i><span>Sauvegarder la base</span>
+                    </a>
+                {% endif %}
+                {{ nav_item('routes.parametres', '/parametres', 'fa-gear', 'Paramètres') }}
+            {% endif %}
+        </nav>
+
+        {% if current_user.is_authenticated %}
+        <div class="sidebar-footer">
+            <img src="{{ photo_profil }}" alt="">
+            <div class="text-truncate">
+                <div class="who text-truncate">{{ current_user.firstname or '' }} {{ current_user.lastname or '' }}</div>
+                <div class="role">{{ current_user.role }}</div>
+            </div>
+            <a href="/logout" title="Déconnexion" aria-label="Déconnexion"><i class="fas fa-arrow-right-from-bracket"></i></a>
+        </div>
+        {% endif %}
+    </aside>
+
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+    <!-- ===================== Contenu ===================== -->
+    <div class="content">
+        <header class="topbar">
+            <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Afficher ou masquer le menu">
+                <i class="fas fa-bars"></i>
+            </button>
+
+            <div class="page-title">
+                <h1 id="topbar-title" data-fallback="{{ self.title()|replace(' - MKM Shop', '')|trim }}">{% block page_title %}{% endblock %}</h1>
+                <div class="crumb d-none d-sm-block"></div>
+            </div>
+
+            <div class="topbar-actions">
+                <button type="button" class="icon-btn theme-toggle" aria-label="Changer de thème" title="Changer de thème"><i class="fas fa-moon"></i><i class="fas fa-sun"></i></button>
+                {% if current_user.is_authenticated %}
+                    {% if current_user.has_permission('gestion_ventes') and ep != 'routes.ventes' %}
+                        <a href="/ventes" class="btn btn-primary btn-sm d-none d-md-inline-flex">
+                            <i class="fas fa-plus me-1"></i> Nouvelle vente
+                        </a>
+                    {% endif %}
+                    {% if current_user.has_permission('voir_historique_vente') %}
+                        <a href="/factures_credit" class="icon-btn" title="Factures en crédit" aria-label="Factures en crédit">
+                            <i class="fas fa-bell"></i>
+                            {% if factures_credit_count > 0 %}<span class="dot">{{ factures_credit_count }}</span>{% endif %}
+                        </a>
+                    {% endif %}
+
+                    <div class="dropdown">
+                        <button class="profile-btn" id="profileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                            <img src="{{ photo_profil }}" alt="Photo de profil">
+                            <span class="d-none d-md-inline">{{ current_user.firstname or current_user.email }}</span>
+                            <i class="fas fa-chevron-down small text-muted d-none d-md-inline"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end profile-menu" aria-labelledby="profileDropdown">
+                            <li class="profile-head">
+                                <img src="{{ photo_profil }}" alt="">
+                                <div class="text-truncate">
+                                    <div class="name text-truncate">{{ current_user.firstname or '' }} {{ current_user.lastname or '' }}</div>
+                                    <div class="mail text-truncate">{{ current_user.email }}</div>
+                                </div>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="/profile"><i class="fas fa-user"></i> Mon profil</a></li>
+                            <li class="d-none" id="menu-installer-appli"><a class="dropdown-item" href="#" data-no-loading><i class="fas fa-download"></i> Installer l'application</a></li>
+                            <li><a class="dropdown-item" href="/parametres"><i class="fas fa-gear"></i> Paramètres</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-danger" href="/logout"><i class="fas fa-arrow-right-from-bracket"></i> Déconnexion</a></li>
+                        </ul>
+                    </div>
+                {% else %}
+                    <a href="/login" class="btn btn-primary btn-sm"><i class="fas fa-right-to-bracket me-1"></i> Connexion</a>
+                {% endif %}
+            </div>
+        </header>
+
+        {% if g.site is defined %}
+        <div class="px-3 py-2 small border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 no-print">
+            <strong><i class="fas fa-store me-1 text-primary"></i> {{ g.site.nom }}{% if config.get('NEON_LOCAL') %} · Neon{% endif %}</strong>
+        </div>
+        {% endif %}
+        <!-- Notifications AJAX -->
+        <div id="notifications-container" class="position-fixed end-0 p-3" style="display: none;"></div>
+
+        <main class="main-content content-ajax">
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer class="app-footer">
+            <span>© {{ annee_courante if annee_courante is defined else '' }} MKM Shop — Gestion commerciale</span>
+            <span>Version 2.1{% if current_user.is_authenticated %} · Connecté en tant que <strong class="text-capitalize">{{ current_user.role }}</strong>{% endif %}</span>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/jquery-3.6.0.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/navigation.js') }}?v=2.7"></script>
+
+    <script id="script-layout">
+        // ----- Menu mobile -----
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+        function openSidebar() {
+            sidebar.classList.add('open');
+            sidebarOverlay.style.display = 'block';
+            document.body.style.overflow = 'hidden';
+        }
+        function closeSidebar() {
+            sidebar.classList.remove('open');
+            sidebarOverlay.style.display = 'none';
+            document.body.style.overflow = '';
+        }
+        document.getElementById('menu-toggle').addEventListener('click', () =>
+            {
+                if (matchMedia('(min-width:992px)').matches) {
+                    const ferme = document.documentElement.classList.toggle('menu-ferme');
+                    try { localStorage.setItem('menu-ferme', String(ferme)); } catch {}
+                } else if (sidebar.classList.contains('open')) closeSidebar();
+                else openSidebar();
+            });
+        document.getElementById('close-menu').addEventListener('click', closeSidebar);
+        sidebarOverlay.addEventListener('click', closeSidebar);
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSidebar(); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 992) closeSidebar(); });
+
+        // ----- Groupes repliables de la barre latérale -----
+        // (classe dédiée : n'interfère plus avec les menus déroulants Bootstrap)
+        document.querySelectorAll('.nav-group-toggle').forEach(toggle => {
+            toggle.addEventListener('click', function () {
+                const panel = this.nextElementSibling;
+                const ouvrir = !panel.classList.contains('open');
+                panel.classList.toggle('open', ouvrir);
+                this.classList.toggle('active', ouvrir || this.classList.contains('has-active'));
+                this.setAttribute('aria-expanded', ouvrir ? 'true' : 'false');
+            });
+        });
+
+        document.addEventListener('DOMContentLoaded', function () {
+            // Lien actif par l'URL (secours si l'endpoint n'est pas listé)
+            const path = window.location.pathname;
+            document.querySelectorAll('.sidebar .nav-link[href]').forEach(link => {
+                if (link.getAttribute('href') === path) {
+                    link.classList.add('active');
+                    const panel = link.closest('.nav-dropdown');
+                    if (panel) {
+                        panel.classList.add('open');
+                        panel.previousElementSibling?.classList.add('active', 'has-active');
+                    }
+                }
+            });
+
+            // Titre de la barre supérieure : à défaut, premier titre de la page
+            const topTitle = document.getElementById('topbar-title');
+            if (topTitle && !topTitle.textContent.trim()) {
+                const h = document.querySelector('.main-content h2');
+                topTitle.textContent = (topTitle.dataset.fallback || (h ? h.textContent : document.title)).trim();
+            }
+
+            // Date du jour
+            const crumb = document.querySelector('.topbar .crumb');
+            if (crumb && !crumb.textContent.trim()) {
+                const d = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+                crumb.textContent = d.charAt(0).toUpperCase() + d.slice(1);
+            }
+            const footerYear = document.querySelector('.app-footer span');
+            if (footerYear && footerYear.textContent.startsWith('© ')) {
+                footerYear.textContent = footerYear.textContent.replace(/^© \s*/, '© ' + new Date().getFullYear() + ' ');
+            }
+
+            // Fermer le menu mobile après un clic sur un lien
+            document.querySelectorAll('.sidebar a.nav-link').forEach(link =>
+                link.addEventListener('click', () => { if (window.innerWidth < 992) closeSidebar(); }));
+
+            // Info-bulles Bootstrap
+            document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
+        });
+
+        // ----- Utilitaires AJAX (utilisés par les pages) -----
+        window.showLoading = () => document.getElementById('loading-overlay').classList.add('active');
+        window.hideLoading = () => document.getElementById('loading-overlay').classList.remove('active');
+
+        function getIconForType(type) {
+            switch (type) {
+                case 'success': return 'fa-circle-check';
+                case 'error': return 'fa-circle-exclamation';
+                case 'warning': return 'fa-triangle-exclamation';
+                default: return 'fa-circle-info';
+            }
+        }
+
+        window.showNotification = function (message, type = 'info', duration = 5000) {
+            const container = document.getElementById('notifications-container');
+            container.style.display = 'block';
+
+            const notification = document.createElement('div');
+            notification.className = `toast-notification toast-${type}`;
+            notification.setAttribute('role', 'status');
+            notification.innerHTML = `
+                <div class="d-flex align-items-start gap-2">
+                    <i class="fas ${getIconForType(type)} mt-1"></i>
+                    <div class="flex-grow-1"></div>
+                    <button type="button" class="btn-close btn-sm ms-2" aria-label="Fermer"></button>
+                </div>`;
+            notification.querySelector('.flex-grow-1').textContent = message;
+            notification.querySelector('.btn-close').addEventListener('click', () => notification.remove());
+            container.appendChild(notification);
+
+            setTimeout(() => {
+                notification.style.transition = 'opacity .4s';
+                notification.style.opacity = '0';
+                setTimeout(() => {
+                    notification.remove();
+                    if (!container.children.length) container.style.display = 'none';
+                }, 400);
+            }, duration);
+        };
+
+        // ----- Formulaires AJAX génériques -----
+        document.addEventListener('submit', function (e) {
+            const form = e.target;
+            if (!form.classList.contains('ajax-form')) return;
+            e.preventDefault();
+            showLoading();
+            const data = Object.fromEntries(new FormData(form).entries());
+            fetch(form.action, {
+                method: form.method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            })
+            .then(r => r.json())
+            .then(data => {
+                hideLoading();
+                showNotification(data.message, data.success ? 'success' : 'error');
+            })
+            .catch(error => {
+                hideLoading();
+                showNotification('Erreur lors de la requête', 'error');
+                console.error('Erreur:', error);
+            });
+        });
+    </script>
+
+    <script data-gabarit>
+        // ----- Application installable -----
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+        }
+        (function () {
+            let invite = null;
+            const item = document.getElementById('menu-installer-appli');
+            window.addEventListener('beforeinstallprompt', e => {
+                e.preventDefault();             // on propose l'installation dans le menu du profil
+                invite = e;
+                if (item) item.classList.remove('d-none');
+            });
+            if (item) item.addEventListener('click', async e => {
+                e.preventDefault();
+                if (!invite) return;
+                invite.prompt();
+                await invite.userChoice;
+                invite = null;
+                item.classList.add('d-none');
+            });
+            window.addEventListener('appinstalled', () => { if (item) item.classList.add('d-none'); });
+        })();
+    </script>
+
+    {% block scripts %}{% endblock %}
+
+    {% if request.endpoint == 'routes.ventes' %}
+    <script src="{{ url_for('static', filename='js/ventes_ajax.js') }}?v=9" defer></script>
+    {% endif %}
+</body>
+</html>

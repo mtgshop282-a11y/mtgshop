@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Pas de connexion — MKM Shop</title>
+    <style>
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+               background: #f1f5f9; color: #0f172a; padding: 24px; box-sizing: border-box; }
+        .carte { background: #fff; border-radius: 16px; padding: 32px 28px; max-width: 380px; text-align: center;
+                 box-shadow: 0 10px 30px rgba(15, 23, 42, .08); }
+        img { width: 72px; height: 72px; border-radius: 16px; }
+        h1 { font-size: 1.3rem; margin: 18px 0 8px; }
+        p { color: #475569; line-height: 1.5; margin: 0 0 22px; }
+        button { background: #2563eb; color: #fff; border: 0; border-radius: 10px; padding: 12px 22px;
+                 font-size: 1rem; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="carte">
+        <img src="/static/icones/icone-192.png" alt="MKM Shop">
+        <h1>Serveur inaccessible</h1>
+        <p>Les ventes nécessitent une connexion au serveur. Après une interruption, vérifiez les factures avant de ressaisir une vente.
+           Vérifiez le Wi-Fi ou les données mobiles, puis réessayez.</p>
+        <button type="button" onclick="location.reload()">Réessayer</button>
+    </div>
+    <script>
+        // Recharge automatiquement dès que la connexion revient
+        window.addEventListener('online', () => location.reload());
+    </script>
+</body>
+</html>
