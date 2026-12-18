@@ -12,7 +12,13 @@
             headers.set('X-Contexte', cle);
             options = {...options, headers};
         }
-        return envoyer(url, options);
+        return envoyer(url, options).then(reponse => {
+            const mesures = reponse.headers.get('X-MKM-Alertes');
+            if (mesures && local(reponse.url)) {
+                document.dispatchEvent(new CustomEvent('mkm:alertes', {detail: JSON.parse(mesures)}));
+            }
+            return reponse;
+        });
     };
     document.addEventListener('formdata', e => {
         if (local(e.target.action) && e.target.method.toLowerCase() === 'post') {

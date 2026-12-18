@@ -1,13 +1,9 @@
 // Navigation fluide et protection contre le double envoi des formulaires.
 // - barre de progression fine pendant le chargement d'une page ;
 // - le menu latéral garde sa position de défilement d'une page à l'autre ;
-// - préchargement des pages au survol / au toucher (navigateurs sans « speculation rules ») ;
 // - un formulaire envoyé ne peut pas être renvoyé par un double clic.
 (function () {
     'use strict';
-
-    // Liens qui ne doivent jamais être préchargés (actions ou téléchargements)
-    const EXCLUS = /^\/(logout|telecharger_base_donnees|api\/|static\/)/;
 
     function lienInterne(a) {
         if (!a || !a.href || a.target === '_blank' || a.hasAttribute('download')) return null;
@@ -72,22 +68,6 @@
         const pos = sessionStorage.getItem('menuDefilement');
         if (pos) menu.scrollTop = +pos;
         window.addEventListener('pagehide', () => sessionStorage.setItem('menuDefilement', menu.scrollTop));
-    }
-
-    // ----- Préchargement (secours pour Firefox / anciens navigateurs) -----
-    const supporteSpeculation = HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules');
-    if (!supporteSpeculation) {
-        const dejaCharge = new Set();
-        const precharger = function (e) {
-            const url = lienInterne(e.target.closest && e.target.closest('a[href]'));
-            if (!url || EXCLUS.test(url.pathname) || dejaCharge.has(url.href)) return;
-            dejaCharge.add(url.href);
-            const l = document.createElement('link');
-            l.rel = 'prefetch'; l.href = url.href;
-            document.head.appendChild(l);
-        };
-        document.addEventListener('mouseover', precharger, { passive: true });
-        document.addEventListener('touchstart', precharger, { passive: true });
     }
 
     // ----- Protection contre le double envoi -----

@@ -135,12 +135,10 @@ def inject_common_variables():
     common_vars = {'factures_credit_count': 0, 'peut_voir_couts': peut_voir_couts(current_user)}
     
     try:
-        if current_user.is_authenticated and hasattr(current_user, 'has_permission'):
-            if current_user.has_permission('voir_historique_vente'):
-                if not hasattr(g, 'nombre_credits'):
-                    g.nombre_credits = Factures.query.filter(
-                        Factures.montant_credit > 0, Factures.annulee.is_not(True)).count()
-                common_vars['factures_credit_count'] = g.nombre_credits
+        if current_user.is_authenticated and hasattr(g, 'site_id'):
+            if not hasattr(g, 'alertes'):
+                g.alertes = _compteurs_alertes()
+            common_vars['factures_credit_count'] = g.alertes.get('credit', 0)
     except Exception as e:
         logger.warning(f"Erreur dans le context processor: {e}")
         common_vars['factures_credit_count'] = 0
@@ -160,12 +158,14 @@ def index():
 
 
     dashboard = {}
+    g.alertes = {}
     voir_stock = current_user.has_permission('voir_stock_boutique') or current_user.has_permission('gestion_produits')
     indicateurs = [func.count(Produits.id).label('total_produits')]
     if voir_stock:
         indicateurs.extend([
             func.count(Produits.id).filter(Produits.quantite > 0).label('disponibles'),
-            func.count(Produits.id).filter(Produits.quantite <= Produits.seuil).label('stock_bas_count')
+            func.count(Produits.id).filter(Produits.quantite <= Produits.seuil).label('stock_bas_count'),
+            func.count(Produits.id).filter(Produits.quantite <= 0).label('ruptures')
         ])
     dashboard.update(db.session.query(*indicateurs).one()._mapping)
 
@@ -180,19 +180,22 @@ def index():
         ).filter(non_annulee, or_(mois, credit)).one()
         dashboard['ventes_jour'], dashboard['ca_jour'] = totaux[0], float(totaux[1] or 0)
         dashboard['ventes_mois'], dashboard['ca_mois'] = totaux[2], float(totaux[3] or 0)
-        g.nombre_credits = dashboard['credit_factures'] = totaux[4]
+        dashboard['credit_factures'] = totaux[4]
+        if current_user.has_permission('voir_historique_vente'):
+            g.alertes['credit'] = totaux[4]
         dashboard['credit_total'] = float(totaux[5] or 0)
         dashboard['dernieres_factures'] = Factures.query.filter(non_annulee) \
             .order_by(Factures.date_facture.desc()).limit(6).all()
 
     if voir_stock:
+        g.alertes.update(bas=dashboard['stock_bas_count'], ruptures=dashboard['ruptures'])
         dashboard['stock_bas'] = Produits.query.filter(Produits.quantite <= Produits.seuil) \
             .order_by(Produits.quantite.asc(), Produits.nom.asc()).limit(6).all()
 
 
 
     if current_user.has_permission('gestion_depot'):
-        dashboard['livraisons_attente'] = LivraisonDepot.query \
+        g.alertes['livraisons'] = dashboard['livraisons_attente'] = LivraisonDepot.query \
             .filter(LivraisonDepot.statut.in_(['en_attente', 'en_preparation'])).count()
 
     transactions = TransactionsProduit.query.order_by(TransactionsProduit.date_transaction.desc()).limit(5).all()
@@ -204,6 +207,10 @@ def index():
 @bp.get('/api/alertes')
 @login_required
 def alertes():
+    return jsonify(_compteurs_alertes()), 200, {'Cache-Control': 'no-store'}
+
+
+def _compteurs_alertes():
     # Un seul aller-retour. Chaque sous-requête est limitée à la boutique active.
     colonnes = []
     def compteur(modele, condition, nom):
@@ -224,9 +231,36 @@ def alertes():
     elif colonnes:
         requete = db.session.query(*colonnes)
     else:
-        return jsonify({}), 200, {'Cache-Control': 'no-store'}
-    compteurs = dict(requete.one()._mapping)
-    return jsonify(compteurs), 200, {'Cache-Control': 'no-store'}
+        return {}
+    return dict(requete.one()._mapping)
+
+
+# Réutiliser les réponses commerciales et les pages déjà demandées. Le panier,
+# la recherche, les fichiers statiques et la sonde de santé ne lancent aucun suivi.
+_OPERATIONS_ALERTES = {
+    'routes.api_finaliser_vente', 'routes.confirmation_vente', 'routes.annuler_facture',
+    'routes.modifier_facture', 'routes.update_statut_livraison', 'routes.paiement_client',
+    'routes.marquer_facture_payee', 'routes.ajouter_transaction', 'routes.inventaire',
+    'routes.ajouter_produit', 'routes.modifier_produit', 'routes.supprimer_produit',
+    'routes.receptionner_produit_en_route', 'routes.ajouter_transaction_depot'
+}
+
+
+@bp.after_app_request
+def transmettre_alertes(reponse):
+    if (reponse.status_code != 200 or not getattr(g, 'contexte', None)
+            or request.headers.get('X-Contexte') != g.contexte):
+        return reponse
+    try:
+        if reponse.is_json and request.endpoint in _OPERATIONS_ALERTES:
+            if reponse.get_json().get('success'):
+                g.alertes = _compteurs_alertes()
+        if hasattr(g, 'alertes'):
+            reponse.headers['X-MKM-Alertes'] = json.dumps(g.alertes, separators=(',', ':'))
+    except Exception:
+        # Une vente déjà validée reste confirmée si la lecture des alertes échoue.
+        logger.warning("Actualisation des alertes indisponible", exc_info=True)
+    return reponse
 
 
 @bp.route('/sante')

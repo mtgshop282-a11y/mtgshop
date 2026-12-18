@@ -28,22 +28,12 @@
     <!-- Thème global de l'application -->
     <link href="{{ url_for('static', filename='css/style.css') }}?v=2.7" rel="stylesheet">
 
-    <!-- Préchargement des pages au survol / au toucher d'un lien (navigation quasi instantanée) -->
-    <script type="speculationrules">
-    {"prefetch": [{"where": {"and": [
-        {"href_matches": "/*"},
-        {"not": {"href_matches": "/logout"}},
-        {"not": {"href_matches": "/telecharger_base_donnees"}},
-        {"not": {"href_matches": "/api/*"}},
-        {"not": {"href_matches": "/static/*"}},
-        {"not": {"selector_matches": "[data-no-loading], [download], [target=_blank]"}}
-    ]}, "eagerness": "moderate"}]}
-    </script>
     <!-- Envoi des formulaires sans rechargement : doit passer avant les scripts des pages -->
     {% if g.site is defined %}
     <meta name="mkm-site" content="{{ g.site.nom }}">
     <meta name="mkm-contexte" content="{{ g.contexte }}">
-    <script src="/static/js/site-actif.js"></script>
+    <meta name="mkm-alertes" content='{{ g.alertes | default({}) | tojson }}'>
+    <script src="/static/js/site-actif.js?v=2"></script>
     {% endif %}
     <script src="{{ url_for('static', filename='js/formulaires.js') }}?v=2.8"></script>
 
@@ -60,7 +50,7 @@
     </style>
     {% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/interface.css') }}">
-    <script src="{{ url_for('static', filename='js/interface.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/interface.js') }}?v=3"></script>
 </head>
 <body>
     {% if g.site is defined %}<template id="entete-boutique">{% include 'partials/entete_boutique.html' %}</template>{% endif %}
@@ -236,6 +226,11 @@
             </div>
 
             <div class="topbar-actions">
+                {% if g.alertes %}
+                <button type="button" class="icon-btn" data-actualiser-alertes aria-label="Actualiser les alertes" title="Actualiser les alertes de la boutique">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+                {% endif %}
                 <button type="button" class="icon-btn theme-toggle" aria-label="Changer de thème" title="Changer de thème"><i class="fas fa-moon"></i><i class="fas fa-sun"></i></button>
                 {% if current_user.is_authenticated %}
                     {% if current_user.has_permission('gestion_ventes') and ep != 'routes.ventes' %}
@@ -298,7 +293,7 @@
 
     <script src="{{ url_for('static', filename='js/jquery-3.6.0.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/navigation.js') }}?v=2.7"></script>
+    <script src="{{ url_for('static', filename='js/navigation.js') }}?v=2.8"></script>
 
     <script id="script-layout">
         // ----- Menu mobile -----
