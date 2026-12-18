@@ -54,11 +54,11 @@
                             <th>Date commande</th>
                             <th>Lieu de retrait</th>
                             <th>Montant</th>
-                            <th>Statut</th>
+                            <th>Reste à livrer</th><th>Statut</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for livraison in livraisons %}
+                        {% for livraison, reste in livraisons %}
                         <tr>
                             <td>
                                 <a href="{{ url_for('routes.details_facture', id=livraison.facture_id) }}" target="_blank">#{{ livraison.facture_id }}</a>
@@ -67,9 +67,12 @@
                             <td>{{ livraison.date_commande.strftime('%d/%m/%Y %H:%M') if livraison.date_commande else '-' }}</td>
                             <td>{{ (livraison.lieu_retrait or '-')|replace('_', ' ') }}</td>
                             <td>{{ "%.2f"|format(livraison.facture.montant_total) if livraison.facture else '-' }} $</td>
+                            <td>{{ reste or 0 }}</td>
                             <td>
                                 {% if livraison.statut == 'en_attente' %}
                                     <span class="badge bg-warning text-dark">En attente</span>
+                                {% elif livraison.statut == 'partielle' %}
+                                    <span class="badge bg-primary">Livraison partielle</span>
                                 {% elif livraison.statut == 'en_preparation' %}
                                     <span class="badge bg-info text-dark">En préparation</span>
                                 {% else %}

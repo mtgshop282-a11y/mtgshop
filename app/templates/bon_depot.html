@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ bon.reference }} · {{ g.site.nom }}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f5;color:#14263a;font:15px/1.45 system-ui,sans-serif}
+main{max-width:800px;margin:24px auto;padding:5%;background:white;overflow-wrap:anywhere}
+header,footer,.meta{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:3px solid #18576c;padding-bottom:16px}
+h1{font-size:20px;margin:0}
+button{font:inherit;padding:10px 16px;background:#18576c;color:white;border:0;border-radius:6px;cursor:pointer}
+.meta{margin:20px 0}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}
+th,td{border-bottom:1px solid #bdcad3;padding:9px 3px;text-align:right}
+th:first-child,td:first-child{text-align:left;width:34%}
+tfoot{font-weight:bold}
+tr,footer{break-inside:avoid}
+footer{margin-top:36px}
+footer div{border-bottom:1px solid;min-height:80px;flex:1}
+@media(max-width:520px){main{padding:12px;margin:0}table{font-size:12px}th:first-child,td:first-child{width:27%}}
+@media print{body{background:white;color:black}main{margin:0;padding:0;max-width:none}button{display:none}tfoot{display:table-row-group}}
+@page{margin:15mm}
+</style>
+</head>
+<body>
+<main>
+<header>
+    <div>{% include 'partials/entete_boutique.html' %}</div>
+    <div><h1>Bon de livraison</h1><strong>{{ bon.reference }}</strong><br>{{ bon.date.strftime('%d/%m/%Y · %H:%M') }} UTC</div>
+</header>
+{% if facture.annulee %}<h2>ANNULÉ · Facture annulée</h2>{% endif %}
+<div class="meta">
+    <div>Client<br><strong>{{ facture.nom_client }}</strong></div>
+    <div>Facture<br><strong>#{{ facture.id }}</strong></div>
+    <div>Lieu de retrait<br><strong>{{ livraison.lieu_retrait or 'Dépôt' }}</strong></div>
+</div>
+<table>
+    <thead><tr><th>Article</th><th>Qté prévue</th><th>Déjà remis</th><th>Ce retrait</th><th>Reste</th></tr></thead>
+    <tbody>
+    {% for ligne in bon.lignes %}
+    <tr><td>{{ ligne.article }}</td><td>{{ ligne.commande }}</td><td>{{ ligne.avant }}</td>
+        <td><strong>{{ ligne.quantite }}</strong></td><td>{{ ligne.reste }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td>Total</td>{% for cle in ['commande','avant','quantite','reste'] %}<td>{{ bon.lignes|sum(attribute=cle) }}</td>{% endfor %}</tr></tfoot>
+</table>
+<p>Solde après ce retrait · <strong>{{ bon.lignes|sum(attribute='reste') }} unité(s)</strong></p>
+{% if bon.frais %}<p>Frais de ce retrait · {{ "%.2f"|format(bon.frais) }} $</p>{% endif %}
+{% if bon.notes %}<p>Observations · {{ bon.notes }}</p>{% endif %}
+<p>Ce bon atteste uniquement les quantités de la colonne « Ce retrait ».</p>
+<footer><div>Remis par {{ bon.operateur }}<br>Signature</div><div>Reçu par<br>Nom et signature</div></footer>
+<p><button onclick="window.print()">Imprimer ou enregistrer en PDF</button></p>
+</main>
+</body>
+</html>

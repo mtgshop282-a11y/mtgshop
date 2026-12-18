@@ -3,31 +3,56 @@
     {% if livraison.date_preparation %}<br>Préparation le {{ livraison.date_preparation.strftime('%d/%m à %H:%M') }}{% if livraison.prepareur %} par {{ livraison.prepareur.firstname }}{% endif %}{% endif %}
     {% if livraison.date_livree %}<br>Remise le {{ livraison.date_livree.strftime('%d/%m à %H:%M') }}{% endif %}
 </p>
+{% set ouvert = not facture.annulee and livraison.statut in ('en_attente','en_preparation','partielle') and ventes %}
+{% if ouvert %}
+<div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+    <span class="small">Saisissez les quantités remises maintenant. Laissez 0 pour les autres articles.</span>
+    <button type="button" data-solde class="btn btn-sm btn-outline-primary flex-shrink-0">Tout le solde</button>
+</div>
+{% endif %}
+{% if ventes %}
 <table class="table table-sm align-middle">
-    <thead><tr><th>Article</th><th class="text-end">Qté</th><th class="text-end">Prix unit.</th><th class="text-end">Total</th></tr></thead>
+    <thead class="small"><tr><th>Article</th><th class="text-end">Qté</th><th class="text-end">Remis</th><th class="text-end">Reste</th>
+        {% if ouvert %}<th class="text-end">Retrait</th>{% endif %}</tr></thead>
     <tbody>
     {% for v in ventes %}
-        <tr><td class="text-break">{{ v.produit.nom if v.produit else v.produit_id }}</td>
-            <td class="text-end fw-bold">{{ v.quantite }}</td>
-            <td class="text-end">{{ "%.2f"|format(v.montant_total / v.quantite if v.quantite else 0) }}</td>
-            <td class="text-end">{{ "%.2f"|format(v.montant_total) }} $</td></tr>
+        {% set pris = remises.get(v.id,0) %}
+        {% set reste = v.quantite - pris %}
+        <tr><td class="text-break">{{ v.produit.nom if v.produit else v.produit_id }}
+            <small class="d-block text-muted">{{ "%.2f"|format(v.montant_total / v.quantite if v.quantite else 0) }} $/u</small></td>
+            <td class="text-end">{{ v.quantite }}</td><td class="text-end">{{ pris }}</td>
+            <td class="text-end fw-bold">{{ reste }}</td>
+            {% if ouvert %}
+            <td style="width:5rem"><input form="retraitForm" type="number" inputmode="numeric" class="form-control form-control-sm text-end"
+                aria-label="Quantité à remettre pour {{ v.produit.nom }}" data-vente="{{ v.id }}" min="0" step="1"
+                max="{{ reste }}" value="0" required {{ 'readonly' if not reste }}></td>
+            {% endif %}
+        </tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><th>Facture</th><th class="text-end">{{ ventes|sum(attribute='quantite') }}</th>
-        <th colspan="2" class="text-end">{{ "%.2f"|format(facture.montant_total) }} $</th></tr></tfoot>
 </table>
+<p class="small">Montant de la facture · {{ "%.2f"|format(facture.montant_total) }} $</p>
+{% endif %}
+{% if bons %}
+<h3 class="h6">Bons de livraison</h3>
+{% for bon in bons %}
+<a href="{{ url_for('routes.bon_depot',id=bon.id) }}" target="_blank" rel="noopener" class="d-block mb-2">
+    <i class="fas fa-print"></i> {{ bon.reference }} · {{ bon.date.strftime('%d/%m/%Y %H:%M') }} · {{ bon.operateur }}
+</a>
+{% endfor %}
+{% endif %}
 {% if current_user.has_permission('gestion_ventes') %}
 <a href="{{ url_for('routes.details_facture',id=facture.id) }}" target="_blank" rel="noopener">Ouvrir la facture imprimable</a>
 {% endif %}
 {% if facture.annulee %}
 <p class="alert alert-warning">Facture annulée</p>
-{% elif livraison.statut in ('en_attente','en_preparation') and ventes %}
-<form action="{{ url_for('routes.update_statut_livraison',id=livraison.id) }}" data-statut="{{ livraison.statut }}" data-facture="{{ facture.id }}" class="mt-3">
+{% elif ouvert %}
+<form id="retraitForm" data-numero="{{ bons|length + 1 }}" action="{{ url_for('routes.update_statut_livraison',id=livraison.id) }}" data-statut="{{ livraison.statut }}" data-facture="{{ facture.id }}" class="mt-3">
     <label class="w-100">Notes de retrait
         <textarea name="notes" rows="2" class="form-control">{{ livraison.notes or '' }}</textarea>
     </label>
-    <label class="w-100 mt-2">Frais de livraison à la remise ($)
-        <input name="frais" type="number" min="0" step="0.01" value="{{ livraison.frais_livraison or 0 }}" class="form-control">
+    <label class="w-100 mt-2">Frais pour ce retrait ($)
+        <input name="frais" type="number" min="0" step="0.01" value="0" class="form-control">
     </label>
     <p class="small text-muted">Frais enregistrés à titre indicatif, sans modification de la facture ni de la caisse.</p>
     <p class="small">La préparation conserve la réservation. Confirmez la livraison uniquement après remise des articles.</p>
@@ -35,7 +60,7 @@
         {% if livraison.statut == 'en_attente' %}
         <button type="submit" value="en_preparation" class="btn btn-outline-primary">Commencer la préparation</button>
         {% endif %}
-        <button type="submit" value="livree" class="btn btn-success">Confirmer la livraison</button>
+        <button type="submit" value="livree" class="btn btn-success">Confirmer le retrait</button>
     </div>
 </form>
 {% else %}

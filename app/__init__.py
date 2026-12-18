@@ -149,17 +149,22 @@ def create_app(*, verifier_schema_neon=False):
             from sqlalchemy import text
             if db.engine.dialect.name != "postgresql":
                 raise RuntimeError("PostgreSQL requis pour ce lancement.")
-            from .models import RecuVente
+            from .models import RecuVente, BonDepot, LigneBonDepot
             colonnes = set(db.session.execute(text(
                 "SELECT table_name, column_name FROM information_schema.columns "
                 "WHERE table_schema = current_schema()"
             )).tuples().all())
             attendues = {(t.name, c.name) for t in db.metadata.tables.values() for c in t.columns}
-            existantes = {c for c in attendues if c[0] != RecuVente.__tablename__}
+            ajouts = [m.__table__ for m in (RecuVente, BonDepot, LigneBonDepot)]
+            absentes = {t.name for t in ajouts} - {nom for nom, _ in colonnes}
+            existantes = {c for c in attendues if c[0] not in absentes}
             if not existantes.issubset(colonnes):
                 raise RuntimeError("Schéma PostgreSQL incomplet. Vérifiez les migrations.")
             db.session.remove()
-            RecuVente.__table__.create(db.engine, checkfirst=True)
+            if absentes:
+                with db.engine.begin() as conn:
+                    conn.execute(text("SELECT pg_advisory_xact_lock(715025)"))
+                    db.metadata.create_all(conn, tables=ajouts, checkfirst=True)
         else:
             _migrer_schema()
             migrer_reseau()

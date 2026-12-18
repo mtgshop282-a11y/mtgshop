@@ -2,9 +2,9 @@
 from collections import Counter
 from flask import has_request_context
 from flask_login import current_user
-from sqlalchemy import event, func
+from sqlalchemy import event, func, case
 from .models import (db, Produits, TransactionsProduit, TransactionDepot,
-                     LivraisonDepot, Factures, Ventes)
+                     LivraisonDepot, Factures, Ventes, BonDepot, LigneBonDepot)
 
 
 @event.listens_for(TransactionsProduit, "before_insert")
@@ -27,21 +27,34 @@ def parametrer(produit, formulaire):
     produit.seuil = seuil
 
 
+EN_COURS = ("en_attente", "en_preparation", "partielle")
+
+
+def quantite_restante():
+    # Ne consulter les bons que pour les commandes partiellement retirées.
+    sorties = db.session.query(func.coalesce(func.sum(LigneBonDepot.quantite), 0)).join(
+        BonDepot, BonDepot.id == LigneBonDepot.bon_id).filter(
+        BonDepot.livraison_id == LivraisonDepot.id, LigneBonDepot.vente_id == Ventes.id
+    ).correlate(Ventes, LivraisonDepot).scalar_subquery()
+    return case((LivraisonDepot.statut == "partielle", Ventes.quantite - sorties),
+                else_=Ventes.quantite)
+
+
 def reserve_produit():
     """Sous-requête corrélée aux produits visibles dans une recherche ou un panier."""
-    return db.session.query(func.coalesce(func.sum(Ventes.quantite), 0)).select_from(Ventes).join(
+    return db.session.query(func.coalesce(func.sum(quantite_restante()), 0)).select_from(Ventes).join(
         LivraisonDepot, LivraisonDepot.facture_id == Ventes.facture_id).join(
         Factures, Factures.id == Ventes.facture_id).filter(
-        Ventes.produit_id == Produits.id, LivraisonDepot.statut.in_(("en_attente","en_preparation")),
+        Ventes.produit_id == Produits.id, LivraisonDepot.statut.in_(EN_COURS),
         Factures.annulee.is_not(True), Factures.type_livraison=="depot"
     ).correlate(Produits).scalar_subquery()
 
 
 def reservations(exclure=None, produits=None):
-    requete = db.session.query(Ventes.produit_id, func.sum(Ventes.quantite)).join(
+    requete = db.session.query(Ventes.produit_id, func.sum(quantite_restante())).join(
         LivraisonDepot, LivraisonDepot.facture_id == Ventes.facture_id
     ).join(Factures, Factures.id == Ventes.facture_id).filter(
-        LivraisonDepot.statut.in_(("en_attente", "en_preparation")),
+        LivraisonDepot.statut.in_(EN_COURS),
         Factures.annulee.is_not(True), Factures.type_livraison == "depot")
     if produits is not None:
         requete = requete.filter(Ventes.produit_id.in_(produits))

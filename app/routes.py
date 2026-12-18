@@ -5,7 +5,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlparse
 import uuid, hashlib, json
 from sqlalchemy import case
-from .models import RecuVente
+from .models import RecuVente, BonDepot, LigneBonDepot
+from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 from flask_login import login_user, logout_user, login_required, current_user
 from . import login_manager
@@ -110,7 +111,7 @@ def peut_voir_couts(user):
 
 
 def _livraison_effectuee(facture_id):
-    """Le stock dépôt n'est déduit qu'au passage d'une livraison au statut « livree »."""
+    """Livraison intégrale, y compris les anciennes commandes sans bon."""
     livraison = LivraisonDepot.query.filter_by(facture_id=facture_id).first()
     return livraison is not None and livraison.statut == 'livree'
 
@@ -196,7 +197,7 @@ def index():
 
     if current_user.has_permission('gestion_depot'):
         g.alertes['livraisons'] = dashboard['livraisons_attente'] = LivraisonDepot.query \
-            .filter(LivraisonDepot.statut.in_(['en_attente', 'en_preparation'])).count()
+            .filter(LivraisonDepot.statut.in_(stocks.EN_COURS)).count()
 
     transactions = TransactionsProduit.query.order_by(TransactionsProduit.date_transaction.desc()).limit(5).all()
     return render_template('index.html', d=dashboard, transactions=transactions,
@@ -222,7 +223,7 @@ def _compteurs_alertes():
                                   Factures.annulee.is_not(True), 'credit'))
     if current_user.has_permission('gestion_depot'):
         colonnes.append(compteur(LivraisonDepot, LivraisonDepot.statut.in_(
-            ['en_attente', 'en_preparation']), 'livraisons'))
+            stocks.EN_COURS), 'livraisons'))
     if current_user.has_permission('voir_stock_boutique') or current_user.has_permission('gestion_produits'):
         colonnes.extend([
             func.count(Produits.id).filter(Produits.quantite <= Produits.seuil).label('bas'),
@@ -1161,13 +1162,14 @@ def annuler_facture(facture_id):
         # Récupérer les ventes liées
         ventes = Ventes.query.filter_by(facture_id=facture_id).all()
         vente_ids = [v.id for v in ventes]
-        # Pour une vente dépôt, le stock n'a été retiré que si la livraison a eu lieu
-        depot_deja_livre = _livraison_effectuee(facture_id)
+        livraison = LivraisonDepot.query.filter_by(facture_id=facture_id).with_for_update().first()
+        remises = _cumuls_depot(livraison.id) if livraison and livraison.statut == "partielle" else {}
 
         # Restaurer le stock et supprimer les bénéfices
         for vente in ventes:
             produit = Produits.query.filter_by(id=vente.produit_id).with_for_update().first_or_404()
-            if facture.type_livraison == 'depot' and not depot_deja_livre:
+            retour = vente.quantite if livraison and livraison.statut == "livree" else remises.get(vente.id, 0)
+            if facture.type_livraison == 'depot' and not retour:
                 continue  # rien à restaurer : le stock dépôt n'avait pas bougé
             if facture.type_livraison == 'sur_place':
                 produit.quantite += vente.quantite
@@ -1179,11 +1181,11 @@ def annuler_facture(facture_id):
                 )
                 db.session.add(transaction)
             else:
-                produit.quantite_depot += vente.quantite
+                produit.quantite_depot += retour
                 transaction_depot = TransactionDepot(
                     produit_id=produit.id,
                     type_transaction='entree',
-                    quantite=vente.quantite,
+                    quantite=retour,
                     description=f"Annulation facture #{facture_id}"
                 )
                 db.session.add(transaction_depot)
@@ -1194,8 +1196,7 @@ def annuler_facture(facture_id):
 
         # Supprimer les ventes
         Ventes.query.filter_by(facture_id=facture_id).delete(synchronize_session=False)
-        # Mettre à jour la livraison si nécessaire
-        livraison = LivraisonDepot.query.filter_by(facture_id=facture_id).first()
+        # Les bons restent consultables avec la mention annulée.
         if livraison:
             livraison.statut = 'annulee'
             livraison.date_preparation = None
@@ -1258,6 +1259,8 @@ def modifier_facture():
         if montant_cash < 0:
             return jsonify({'success': False, 'message': 'Le montant cash ne peut pas être négatif.'}), 400
 
+        if BonDepot.query.join(BonDepot.livraison).filter(LivraisonDepot.facture_id == facture_id).first():
+            return jsonify(success=False, message="Facture liée à un bon de livraison. Modification impossible."), 409
         # Récupérer les ventes existantes
         ventes_existantes = Ventes.query.filter_by(facture_id=facture_id).all()
         depot_deja_livre = _livraison_effectuee(facture_id)
@@ -2535,7 +2538,29 @@ def modifier_produit_en_route(id):
 
 # ==================== ROUTES DE GESTION DES LIVRAISONS ====================
 STATUTS_DEPOT = {"en_attente": "En attente", "en_preparation": "En préparation",
-                 "livree": "Livrée", "annulee": "Annulée"}
+                 "partielle": "Livraison partielle", "livree": "Livrée", "annulee": "Annulée"}
+
+
+def _cumuls_depot(livraison_id):
+    return dict(db.session.query(LigneBonDepot.vente_id, func.sum(LigneBonDepot.quantite))
+                .join(BonDepot, BonDepot.id == LigneBonDepot.bon_id)
+                .filter(BonDepot.livraison_id == livraison_id)
+                .group_by(LigneBonDepot.vente_id).all())
+
+
+def _reste_depot():
+    return db.session.query(func.sum(stocks.quantite_restante())).filter(
+        Ventes.facture_id == Factures.id).correlate(Factures, LivraisonDepot).scalar_subquery()
+
+
+@bp.route("/depot/bons/<int:id>")
+@login_required
+@permission_required("gestion_depot")
+def bon_depot(id):
+    bon = BonDepot.query.options(joinedload(BonDepot.lignes),
+        joinedload(BonDepot.livraison).joinedload(LivraisonDepot.facture)).filter_by(id=id).first_or_404()
+    return render_template("bon_depot.html", bon=bon, livraison=bon.livraison,
+                           facture=bon.livraison.facture)
 
 
 @bp.route('/gestion_livraisons')
@@ -2568,7 +2593,7 @@ def gestion_livraisons():
     articles = db.session.query(func.sum(Ventes.quantite)).filter(
         Ventes.facture_id == Factures.id).correlate(Factures).scalar_subquery()
     lignes = query.options(contains_eager(LivraisonDepot.facture)).add_columns(
-        articles).order_by(tris[tri], LivraisonDepot.id.desc())
+        articles, _reste_depot()).order_by(tris[tri], LivraisonDepot.id.desc())
     return render_template("gestion_livraisons.html", lignes=listes.portion(lignes, nav),
                            nav=nav, stats=stats, statuts=STATUTS_DEPOT, statut=statut,
                            tri=tri, client=client)
@@ -2582,7 +2607,12 @@ def livraison_details_ajax(id):
         joinedload(LivraisonDepot.prepareur)).filter_by(id=id).first_or_404()
     ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(
         facture_id=livraison.facture_id).all()
+    bons = BonDepot.query.filter_by(livraison_id=id).order_by(BonDepot.numero.desc()).all()
+    remises = _cumuls_depot(id) if bons else {}
+    if livraison.statut == 'livree' and not bons:
+        remises = {v.id:v.quantite for v in ventes}
     return render_template('partials/livraison_details_modal.html', livraison=livraison,
+                           bons=bons, remises=remises,
                            facture=livraison.facture, ventes=ventes, statuts=STATUTS_DEPOT)
 
 
@@ -2592,102 +2622,96 @@ def livraison_details_ajax(id):
 def update_statut_livraison(id):
     """API pour mettre à jour le statut d'une livraison"""
     
+    data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify(success=False, message="Requête invalide."), 400
+    # Même ordre de verrouillage que la modification et l'annulation de facture.
+    facture = Factures.query.join(LivraisonDepot, LivraisonDepot.facture_id == Factures.id).filter(
+        LivraisonDepot.id == id).with_for_update(of=Factures).first_or_404()
+    livraison = LivraisonDepot.query.filter_by(id=id).with_for_update().first_or_404()
+    ancien = livraison.statut
+    statut = data.get("statut")
+    notes = data.get("notes", livraison.notes)
+    if notes is not None and not isinstance(notes, str):
+        return jsonify(success=False, message="Notes invalides."), 400
+    if data.get("statut_attendu", ancien) != ancien:
+        return jsonify(success=False, message="Commande modifiée. Actualisez la liste."), 409
+    if facture.annulee or facture.type_livraison != "depot":
+        return jsonify(success=False, message="Facture indisponible pour le dépôt."), 409
+    if ancien == "livree" or (ancien == "partielle" and statut != "livree"):
+        return jsonify(success=False, message="Retrait déjà enregistré. Vérifiez les bons."), 409
+    if statut not in ("en_attente", "en_preparation", "livree", "annulee") or statut == ancien:
+        return jsonify(success=False, message="Changement de statut invalide."), 400
+    if (statut == "en_preparation" and ancien != "en_attente") or (
+            ancien == "annulee" and statut != "en_attente"):
+        return jsonify(success=False, message="Actualisez les commandes."), 409
+
     try:
-        data = request.get_json()
-        livraison = LivraisonDepot.query.filter_by(id=id).with_for_update().first_or_404()
-        
-        nouveau_statut = data.get('statut')
-        notes = data.get('notes', livraison.notes)
-        if notes is not None and not isinstance(notes, str):
-            return jsonify(success=False, message="Notes invalides."), 400
-        if data.get('statut_attendu', livraison.statut) != livraison.statut:
-            return jsonify(success=False, message="Commande modifiée. Actualisez la liste."), 409
-        if nouveau_statut == 'en_preparation' and livraison.statut != 'en_attente':
-            return jsonify(success=False, message="Cette commande ne peut plus être préparée."), 409
-        if nouveau_statut == 'livree' and 'frais_livraison' in data:
-            try:
-                frais = montant_decimal(data['frais_livraison'])
-            except ValueError:
-                return jsonify(success=False, message="Frais invalides."), 400
-        
-        if nouveau_statut not in STATUTS_DEPOT:
-            return jsonify({'success': False, 'message': 'Statut invalide'}), 400
-
-        ancien_statut = livraison.statut
-        if ancien_statut == nouveau_statut:
-            return jsonify({'success': False, 'message': f'La livraison est déjà au statut « {nouveau_statut} ».'}), 400
-
-        facture_liee = Factures.query.get(livraison.facture_id)
-        if facture_liee and facture_liee.annulee and nouveau_statut != 'annulee':
-            return jsonify({'success': False, 'message': 'La facture liée est annulée : livraison impossible.'}), 400
-
-        # Une livraison déjà livrée qu'on fait revenir en arrière : on remet le stock au dépôt
-        if ancien_statut == 'livree':
-            for vente in Ventes.query.filter_by(facture_id=livraison.facture_id).all():
-                produit = Produits.query.filter_by(id=vente.produit_id).with_for_update().first_or_404()
-                produit.quantite_depot = (produit.quantite_depot or 0) + vente.quantite
-                db.session.add(TransactionDepot(
-                    produit_id=vente.produit_id,
-                    type_transaction='entree',
-                    quantite=vente.quantite,
-                    description=f"Retour livraison (statut {nouveau_statut}) - Facture #{livraison.facture_id}"
-                ))
-            livraison.date_livree = None
-            db.session.flush()
-
-        if nouveau_statut != 'annulee':
-            if not facture_liee or facture_liee.type_livraison != 'depot':
-                return jsonify(success=False, message="Facture sans livraison dépôt."), 400
-            ventes = Ventes.query.filter_by(facture_id=livraison.facture_id).all()
-            try:
-                stocks.verifier_depot(((v.produit_id, v.quantite) for v in ventes), livraison.facture_id)
-            except ValueError as erreur:
-                db.session.rollback()
-                return jsonify(success=False, message=str(erreur)), 400
-
-        livraison.statut = nouveau_statut
-        livraison.notes = notes
-        
-        # Mettre à jour les dates selon le statut
-        if nouveau_statut == 'en_preparation':
+        bon = None
+        if statut != "annulee":
+            ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(
+                facture_id=facture.id).order_by(Ventes.id).all()
+            if not ventes:
+                raise ValueError("Aucun article à livrer.")
+            remises = _cumuls_depot(id) if ancien == "partielle" else {}
+            reste = {v.id: v.quantite - remises.get(v.id, 0) for v in ventes}
+            stocks.verifier_depot(((v.produit_id, reste[v.id]) for v in ventes), facture.id)
+        if statut == "en_preparation":
             livraison.date_preparation = datetime.utcnow()
             livraison.prepareur_id = current_user.id
-            
-        elif nouveau_statut == 'livree':
-            livraison.date_livree = datetime.utcnow()
-            
-            if 'frais_livraison' in data:
-                livraison.frais_livraison = frais
-            # Les produits sont déjà verrouillés par verifier_depot.
-            for vente in ventes:
-                if not Produits.query.filter(
-                    Produits.id == vente.produit_id, Produits.quantite_depot >= vente.quantite
-                ).update({Produits.quantite_depot: Produits.quantite_depot - vente.quantite},
-                         synchronize_session=False):
-                    db.session.rollback()
-                    return jsonify(success=False, message="Stock dépôt insuffisant."), 409
-                
-                # Enregistrer la transaction
-                transaction = TransactionDepot(
-                    produit_id=vente.produit_id,
-                    type_transaction='sortie',
-                    quantite=vente.quantite,
-                    description=f"Livraison API - Facture #{livraison.facture_id}"
-                )
-                db.session.add(transaction)
-        
+        elif statut == "livree":
+            numero = BonDepot.query.filter_by(livraison_id=id).count() + 1
+            if data.get("numero", 1) != numero:
+                return jsonify(success=False, message="Un autre retrait a été enregistré. Actualisez la liste."), 409
+            # Un ancien client peut encore remettre une commande entière au premier passage.
+            saisie = data.get("quantites", {str(k):v for k,v in reste.items()} if numero == 1 else None)
+            if not isinstance(saisie, dict) or set(saisie) != {str(k) for k in reste}:
+                raise ValueError("Vérifiez les lignes de la commande.")
+            for cle, q in saisie.items():
+                if type(q) is not int or not 0 <= q <= reste[int(cle)]:
+                    raise ValueError("Quantité invalide ou supérieure au solde.")
+            total = sum(saisie.values())
+            if not total:
+                raise ValueError("Indiquez au moins une unité à remettre.")
+            solde = sum(reste.values()) - total
+            frais = montant_decimal(data.get("frais_livraison", 0))
+            livraison.frais_livraison = montant_decimal((livraison.frais_livraison or 0) + frais)
+            bon = BonDepot(livraison_id=id, numero=numero, operateur=current_user.firstname or current_user.email,
+                           notes=notes, frais=frais)
+            db.session.add(bon)
+            db.session.flush()  # Un seul bon possible par commande et par numéro de retrait.
+            for v in ventes:
+                q = saisie[str(v.id)]
+                bon.lignes.append(LigneBonDepot(vente_id=v.id, article=v.produit.nom,
+                    commande=v.quantite, avant=remises.get(v.id, 0), quantite=q))
+                if not q:
+                    continue
+                if not Produits.query.filter(Produits.id == v.produit_id, Produits.quantite_depot >= q).update(
+                        {Produits.quantite_depot: Produits.quantite_depot - q}, synchronize_session=False):
+                    raise ValueError("Stock dépôt insuffisant.")
+                db.session.add(TransactionDepot(produit_id=v.produit_id, type_transaction="sortie",
+                    quantite=q, description=f"{bon.reference} · Facture #{facture.id}"))
+            if solde:
+                statut = "partielle"
+            else:
+                livraison.date_livree = datetime.utcnow()
+
+        livraison.statut = statut
+        livraison.notes = notes
+        resultat = dict(success=True, statut=statut, message=STATUTS_DEPOT[statut])
+        if bon:
+            resultat.update(bon=url_for("routes.bon_depot", id=bon.id), reference=bon.reference,
+                            remis=total, reste=solde)
         db.session.commit()
-        
-        return jsonify({
-            'success': True,
-            'message': f'Statut mis à jour: {nouveau_statut}',
-            'statut': nouveau_statut
-        })
-        
-    except Exception as e:
+        return jsonify(resultat)
+    except ValueError as erreur:
         db.session.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
-    
+        return jsonify(success=False, message=str(erreur)), 400
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(success=False, message="Conflit de validation. Vérifiez les bons avant de réessayer."), 409
+
+
 @bp.route('/livraisons_client')
 @login_required
 @permission_required('gestion_ventes')
@@ -2697,14 +2721,14 @@ def livraisons_client():
     # Filtrer par nom client si fourni
     nom_client = request.args.get('client', '')
     
-    query = LivraisonDepot.query.join(Factures)
+    query = LivraisonDepot.query.join(Factures).options(contains_eager(LivraisonDepot.facture)).add_columns(_reste_depot())
     
     if nom_client:
         query = query.filter(Factures.nom_client.ilike(f'%{nom_client}%'))
     
     # Les livraisons non livrées
     livraisons = query.filter(
-        LivraisonDepot.statut.in_(['en_attente', 'en_preparation', 'prete'])
+        LivraisonDepot.statut.in_((*stocks.EN_COURS, 'prete'))
     ).order_by(LivraisonDepot.date_commande.desc()).all()
     
     return render_template('livraisons_client.html',

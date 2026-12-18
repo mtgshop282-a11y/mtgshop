@@ -311,6 +311,40 @@ class LivraisonDepot(Locale, db.Model):
         return f"<LivraisonDepot {self.id} - Facture {self.facture_id}>"
 
 
+class BonDepot(Locale, db.Model):
+    __tablename__ = "bons_depot"
+    __table_args__ = (db.UniqueConstraint("livraison_id", "numero"),)
+    id = db.Column(db.Integer, primary_key=True)
+    livraison_id = db.Column(db.Integer, db.ForeignKey("livraison_depot.id"), nullable=False)
+    numero = db.Column(db.Integer, nullable=False)
+    date = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    operateur = db.Column(db.String(255), nullable=False)
+    frais = db.Column(db.Numeric(16, 2), nullable=False)
+    notes = db.Column(db.Text)
+    livraison = db.relationship("LivraisonDepot")
+    lignes = db.relationship("LigneBonDepot", order_by="LigneBonDepot.id")
+
+    @property
+    def reference(self):
+        return f"BL-{self.livraison_id:05d}-{self.numero:02d}"
+
+
+class LigneBonDepot(Locale, db.Model):
+    """Copie au moment du retrait, conservée même après une annulation de facture."""
+    __tablename__ = "lignes_bon_depot"
+    id = db.Column(db.Integer, primary_key=True)
+    bon_id = db.Column(db.Integer, db.ForeignKey("bons_depot.id"), nullable=False, index=True)
+    vente_id = db.Column(db.Integer, nullable=False, index=True)
+    article = db.Column(db.Text, nullable=False)
+    commande = db.Column(db.Integer, nullable=False)
+    avant = db.Column(db.Integer, nullable=False)
+    quantite = db.Column(db.Integer, nullable=False)
+
+    @property
+    def reste(self):
+        return self.commande - self.avant - self.quantite
+
+
 class ClotureCaisse(Locale, db.Model):
     __tablename__ = 'clotures_caisse'
     id = db.Column(db.Integer, primary_key=True)

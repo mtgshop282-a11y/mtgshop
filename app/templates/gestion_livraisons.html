@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block title %}Livraisons au dépôt - MKM Shop{% endblock %}
 {% block content %}
-{% set couleurs = {'en_attente':'warning text-dark', 'en_preparation':'primary', 'livree':'success', 'annulee':'secondary'} %}
+{% set couleurs = {'en_attente':'warning text-dark', 'en_preparation':'primary', 'partielle':'info text-dark', 'livree':'success', 'annulee':'secondary'} %}
 <div class="container-fluid py-3">
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
         <h1 class="h4 me-auto mb-0">Retraits au dépôt</h1>
@@ -43,7 +43,7 @@
         </div>
     </form>
     <section class="card" aria-label="Commandes">
-        {% for livraison, unites in lignes %}
+        {% for livraison, unites, reste in lignes %}
         {% set f = livraison.facture %}
         <article class="row g-2 align-items-center border-bottom m-0 px-2 pt-1 pb-3">
             <div class="col-7 col-lg-4 text-break">
@@ -53,10 +53,14 @@
             <div class="col-5 col-lg-2 text-end text-lg-start">
                 <span class="badge bg-{{ couleurs.get(livraison.statut,'secondary') }}">{{ statuts.get(livraison.statut, livraison.statut) }}</span>
             </div>
-            <div class="col-6 col-lg-3">{{ unites or 0 }} unité{{ 's' if unites != 1 }} · <strong>{{ "%.2f"|format(f.montant_total) }} $</strong></div>
+            <div class="col-6 col-lg-3">{{ unites or 0 }} unité{{ 's' if unites != 1 }} · <strong>{{ "%.2f"|format(f.montant_total) }} $</strong>
+                {% if livraison.statut == 'partielle' %}
+                <div class="small fw-semibold text-primary">{{ reste }} à livrer sur {{ unites }}</div>
+                {% endif %}
+            </div>
             <div class="col-6 col-lg-3 text-end">
                 <button class="btn btn-sm btn-outline-primary" data-detail="{{ url_for('routes.livraison_details_ajax',id=livraison.id) }}">
-                    {{ 'Vérifier et livrer' if livraison.statut in ('en_attente','en_preparation') else 'Détails' }}
+                    {{ 'Vérifier et livrer' if livraison.statut in ('en_attente','en_preparation','partielle') else 'Détails' }}
                 </button>
             </div>
         </article>
@@ -66,7 +70,18 @@
         {% include 'partials/pagination.html' %}
     </section>
 </div>
-<dialog id="retrait" class="border-0 rounded shadow p-3" style="width:min(95vw,620px);max-height:90vh" aria-label="Vérification de la commande">
+<style>
+@media (max-width: 520px) {
+    #retrait { padding: .65rem !important; }
+    #retrait table { table-layout: fixed; font-size: .8rem; }
+    #retrait table :is(td, th) { padding: .35rem .12rem; overflow-wrap: anywhere; }
+    #retrait table th:first-child { width: 30%; }
+    #retrait table th:last-child { width: 23%; }
+    #retrait input[data-vente] { padding: .35rem .15rem; appearance: textfield; }
+    #retrait input[data-vente]::-webkit-inner-spin-button { appearance: none; }
+}
+</style>
+<dialog id="retrait" class="border-0 rounded shadow p-3" style="width:min(95vw,760px);max-height:90vh" aria-label="Vérification de la commande">
     <button class="btn-close float-end" type="button" aria-label="Fermer" onclick="this.closest('dialog').close()"></button>
     <div id="commande"></div>
     <div id="erreurDepot" role="alert" class="text-danger mt-2"></div>
@@ -95,6 +110,10 @@
             if (e.name !== 'AbortError') contenu.textContent = 'Commande indisponible. Actualisez la liste.';
         }
     });
+    modal.addEventListener('click', event => {
+        if (!event.target.closest('[data-solde]')) return;
+        contenu.querySelectorAll('[data-vente]').forEach(input => input.value = input.max);
+    });
     modal.addEventListener('submit', async event => {
         event.preventDefault();
         if (envoi || !event.submitter) return;
@@ -103,7 +122,20 @@
         const donnees = {statut, statut_attendu: form.dataset.statut, notes: form.elements.notes.value};
         if (statut === 'livree') {
             donnees.frais_livraison = form.elements.frais.value || '0';
-            if (!confirm('Confirmer la remise de la facture #' + form.dataset.facture + ' et déduire les articles du dépôt ?')) return;
+            donnees.numero = Number(form.dataset.numero);
+            donnees.quantites = {};
+            let total = 0, reste = 0;
+            contenu.querySelectorAll('[data-vente]').forEach(input => {
+                const q = Number(input.value);
+                donnees.quantites[input.dataset.vente] = q;
+                total += q;
+                reste += Number(input.max) - q;
+            });
+            if (!total) {
+                erreur.textContent = 'Saisissez la quantité remise ou choisissez « Tout le solde ».';
+                return;
+            }
+            if (!confirm('Facture #' + form.dataset.facture + ' · Remettre ' + total + ' unité(s) ? Reste à livrer après ce retrait : ' + reste)) return;
         }
         envoi = true;
         erreur.textContent = '';
@@ -111,7 +143,31 @@
         try {
             const rep = await fetch(form.action, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(donnees)});
             const resultat = await rep.json();
-            if (rep.ok && resultat.success) return location.reload();
+            if (rep.ok && resultat.success) {
+                if (!resultat.bon) return location.reload();
+                const titre = document.createElement('h2');
+                titre.className = 'h5 text-success';
+                titre.textContent = 'Retrait enregistré · ' + resultat.reference;
+                const bilan = document.createElement('p');
+                bilan.textContent = resultat.remis + ' unité(s) remise(s) · ' +
+                    (resultat.reste ? resultat.reste + ' restant à livrer' : 'Livraison terminée');
+                const lien = document.createElement('a');
+                lien.className = 'btn btn-primary me-2';
+                lien.href = resultat.bon;
+                lien.target = '_blank';
+                lien.rel = 'noopener';
+                lien.textContent = 'Ouvrir le bon imprimable';
+                const fermer = document.createElement('button');
+                fermer.className = 'btn btn-outline-secondary';
+                fermer.textContent = 'Retour à la liste';
+                fermer.onclick = () => modal.close();
+                contenu.replaceChildren(titre, bilan, lien, fermer);
+                envoi = false;
+                modal.querySelector('.btn-close').disabled = false;
+                modal.addEventListener('close', () => location.reload(), {once:true});
+                lien.focus();
+                return;
+            }
             erreur.textContent = resultat.message || 'Opération refusée.';
             if (rep.status !== 409) modal.querySelectorAll('button').forEach(b => b.disabled = false);
         } catch {
