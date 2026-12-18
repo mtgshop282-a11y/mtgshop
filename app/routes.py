@@ -15,7 +15,7 @@ from sqlalchemy import func, or_
 from .models import db, Produits, Factures, Ventes, Benefices, Panier, TransactionsProduit, Depenses, TransactionDepot, Caisse, CompteBancaire, User, bcrypt, ProduitsEnRoute, Paiements, LivraisonDepot, Clients
 
 from . import stocks, listes
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, contains_eager
 
 # Création du Blueprint
 bp = Blueprint('routes', __name__)
@@ -2534,58 +2534,56 @@ def modifier_produit_en_route(id):
     return redirect(url_for('routes.produits_en_route'))
 
 # ==================== ROUTES DE GESTION DES LIVRAISONS ====================
+STATUTS_DEPOT = {"en_attente": "En attente", "en_preparation": "En préparation",
+                 "livree": "Livrée", "annulee": "Annulée"}
+
+
 @bp.route('/gestion_livraisons')
 @login_required
 @permission_required('gestion_depot')
 def gestion_livraisons():
-    """Page pour gérer les livraisons à partir du dépôt"""
-    
-    # Filtrer par statut si demandé
-    statut_filter = request.args.get('statut', 'en_attente')  # Par défaut: seulement en attente
-    
-    query = LivraisonDepot.query
-    
-    if statut_filter != 'tous':
-        query = query.filter_by(statut=statut_filter)
-    
-    # Trier par date de commande (les plus anciennes en premier)
-    livraisons = query.order_by(LivraisonDepot.date_commande.desc()).all()
-    # Compter par statut
-    stats = {
-        'en_attente': LivraisonDepot.query.filter_by(statut='en_attente').count(),
-        'en_preparation': LivraisonDepot.query.filter_by(statut='en_preparation').count(),
-        'livree': LivraisonDepot.query.filter_by(statut='livree').count(),
-        'annulee': LivraisonDepot.query.filter_by(statut='annulee').count(),
-        'tous': LivraisonDepot.query.count()
-    }
-    
-    return render_template('gestion_livraisons.html',
-                         livraisons=livraisons,
-                         stats=stats,
-                         statut_filter=statut_filter)
+    statut = request.args.get("statut", "en_attente")
+    if statut not in (*STATUTS_DEPOT, "tous"):
+        statut = "en_attente"
+    client = request.args.get("client", "").strip()
+    query = LivraisonDepot.query.join(LivraisonDepot.facture)
+    if client:
+        numero = client.lstrip("#")
+        filtre = Factures.nom_client.icontains(client, autoescape=True)
+        if numero.isdecimal() and len(numero) <= 9:
+            filtre = or_(filtre, Factures.id == int(numero))
+        query = query.filter(filtre)
+    query = listes.dates(query, LivraisonDepot.date_commande, "start_date", "end_date")
+    stats = dict(query.with_entities(LivraisonDepot.statut, func.count()).group_by(
+        LivraisonDepot.statut).all())
+    stats["tous"] = sum(stats.values())
+    if statut != "tous":
+        query = query.filter(LivraisonDepot.statut == statut)
+    nav = listes.pagination(stats.get(statut, 0))
+    tris = {"date": LivraisonDepot.date_commande.desc(), "ancien": LivraisonDepot.date_commande,
+            "client": Factures.nom_client, "id": Factures.id.desc(), "total": Factures.montant_total.desc()}
+    tri = request.args.get("sort", "date")
+    if tri not in tris:
+        tri = "date"
+    articles = db.session.query(func.sum(Ventes.quantite)).filter(
+        Ventes.facture_id == Factures.id).correlate(Factures).scalar_subquery()
+    lignes = query.options(contains_eager(LivraisonDepot.facture)).add_columns(
+        articles).order_by(tris[tri], LivraisonDepot.id.desc())
+    return render_template("gestion_livraisons.html", lignes=listes.portion(lignes, nav),
+                           nav=nav, stats=stats, statuts=STATUTS_DEPOT, statut=statut,
+                           tri=tri, client=client)
 
 
 @bp.route('/livraison/<int:id>/details-ajax')
 @login_required
 @permission_required('gestion_depot')
 def livraison_details_ajax(id):
-    """API pour récupérer les détails d'une livraison en AJAX"""
-    
-    try:
-        livraison = LivraisonDepot.query.get_or_404(id)
-        facture = Factures.query.get_or_404(livraison.facture_id)
-        ventes = Ventes.query.filter_by(facture_id=facture.id).all()
-        
-        # Rendre le contenu HTML des détails
-        html_content = render_template('partials/livraison_details_modal.html',
-                                      livraison=livraison,
-                                      facture=facture,
-                                      ventes=ventes)
-        
-        return html_content
-        
-    except Exception as e:
-        return f'<div class="alert alert-danger"><i class="fas fa-exclamation-circle me-2"></i>Erreur: {str(e)}</div>', 404
+    livraison = LivraisonDepot.query.options(joinedload(LivraisonDepot.facture),
+        joinedload(LivraisonDepot.prepareur)).filter_by(id=id).first_or_404()
+    ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(
+        facture_id=livraison.facture_id).all()
+    return render_template('partials/livraison_details_modal.html', livraison=livraison,
+                           facture=livraison.facture, ventes=ventes, statuts=STATUTS_DEPOT)
 
 
 @bp.route('/api/livraisons/statut/<int:id>', methods=['PUT'])
@@ -2599,9 +2597,20 @@ def update_statut_livraison(id):
         livraison = LivraisonDepot.query.filter_by(id=id).with_for_update().first_or_404()
         
         nouveau_statut = data.get('statut')
-        notes = data.get('notes', '')
+        notes = data.get('notes', livraison.notes)
+        if notes is not None and not isinstance(notes, str):
+            return jsonify(success=False, message="Notes invalides."), 400
+        if data.get('statut_attendu', livraison.statut) != livraison.statut:
+            return jsonify(success=False, message="Commande modifiée. Actualisez la liste."), 409
+        if nouveau_statut == 'en_preparation' and livraison.statut != 'en_attente':
+            return jsonify(success=False, message="Cette commande ne peut plus être préparée."), 409
+        if nouveau_statut == 'livree' and 'frais_livraison' in data:
+            try:
+                frais = montant_decimal(data['frais_livraison'])
+            except ValueError:
+                return jsonify(success=False, message="Frais invalides."), 400
         
-        if nouveau_statut not in ['en_attente', 'en_preparation', 'livree', 'annulee']:
+        if nouveau_statut not in STATUTS_DEPOT:
             return jsonify({'success': False, 'message': 'Statut invalide'}), 400
 
         ancien_statut = livraison.statut
@@ -2618,7 +2627,7 @@ def update_statut_livraison(id):
                 produit = Produits.query.filter_by(id=vente.produit_id).with_for_update().first_or_404()
                 produit.quantite_depot = (produit.quantite_depot or 0) + vente.quantite
                 db.session.add(TransactionDepot(
-                    produit_id=produit.id,
+                    produit_id=vente.produit_id,
                     type_transaction='entree',
                     quantite=vente.quantite,
                     description=f"Retour livraison (statut {nouveau_statut}) - Facture #{livraison.facture_id}"
@@ -2647,12 +2656,12 @@ def update_statut_livraison(id):
         elif nouveau_statut == 'livree':
             livraison.date_livree = datetime.utcnow()
             
-            # Déduire du stock DÉPÔT
-            ventes = Ventes.query.filter_by(facture_id=livraison.facture_id).all()
+            if 'frais_livraison' in data:
+                livraison.frais_livraison = frais
+            # Les produits sont déjà verrouillés par verifier_depot.
             for vente in ventes:
-                produit = Produits.query.filter_by(id=vente.produit_id).with_for_update().first_or_404()
                 if not Produits.query.filter(
-                    Produits.id == produit.id, Produits.quantite_depot >= vente.quantite
+                    Produits.id == vente.produit_id, Produits.quantite_depot >= vente.quantite
                 ).update({Produits.quantite_depot: Produits.quantite_depot - vente.quantite},
                          synchronize_session=False):
                     db.session.rollback()
@@ -2660,7 +2669,7 @@ def update_statut_livraison(id):
                 
                 # Enregistrer la transaction
                 transaction = TransactionDepot(
-                    produit_id=produit.id,
+                    produit_id=vente.produit_id,
                     type_transaction='sortie',
                     quantite=vente.quantite,
                     description=f"Livraison API - Facture #{livraison.facture_id}"
