@@ -63,6 +63,7 @@ COLONNES_AJOUTEES = [
     ('transactions_produit', 'operateur', 'VARCHAR(100)'),
     ('produits', 'photo', 'VARCHAR(200)'),
     ('factures', 'vendeur_id', 'INTEGER'),
+    ('ventes', 'retrait_depot', 'BOOLEAN'),
     ('ventes', 'prix_achat_unitaire', 'NUMERIC(16,2)'),
     ('ventes', 'prix_catalogue_unitaire', 'NUMERIC(16,2)'),
     ('caisse', 'facture_id', 'INTEGER'),
@@ -158,13 +159,17 @@ def create_app(*, verifier_schema_neon=False):
             ajouts = [m.__table__ for m in (RecuVente, BonDepot, LigneBonDepot)]
             absentes = {t.name for t in ajouts} - {nom for nom, _ in colonnes}
             existantes = {c for c in attendues if c[0] not in absentes}
-            if not existantes.issubset(colonnes):
+            ajout_retrait = ("ventes", "retrait_depot") not in colonnes
+            if not (existantes - {("ventes", "retrait_depot")}).issubset(colonnes):
                 raise RuntimeError("Schéma PostgreSQL incomplet. Vérifiez les migrations.")
             db.session.remove()
-            if absentes:
+            if absentes or ajout_retrait:
                 with db.engine.begin() as conn:
                     conn.execute(text("SELECT pg_advisory_xact_lock(715025)"))
-                    db.metadata.create_all(conn, tables=ajouts, checkfirst=True)
+                    if ajout_retrait:
+                        conn.execute(text("ALTER TABLE ventes ADD COLUMN IF NOT EXISTS retrait_depot BOOLEAN"))
+                    if absentes:
+                        db.metadata.create_all(conn, tables=ajouts, checkfirst=True)
         else:
             _migrer_schema()
             migrer_reseau()

@@ -1,345 +1,85 @@
 {% extends "layout.html" %}
-
-{% block title %}Gestion des Ventes - MKM Shop{% endblock %}
-
-{% block page_title %}Point de Vente{% endblock %}
-
+{% block title %}Caisse - MKM Shop{% endblock %}
+{% block page_title %}Nouvelle vente{% endblock %}
 {% block content %}
-<div class="container-fluid px-3 py-4">
-    <!-- En-tête amélioré -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-        <div>
-            <h1 class="h4 mb-1 text-dark fw-bold">
-                <i class="fas fa-cash-register text-primary me-2"></i>Point de Vente
-            </h1>
-            <p class="text-muted small mb-0"><kbd>F2</kbd> Rechercher un produit · <kbd>Échap</kbd> Fermer la recherche</p>
-        </div>
-        <div class="d-flex align-items-center flex-shrink-0">
-            <span class="badge bg-success fs-6 me-2">
-                <i class="fas fa-shopping-cart me-1"></i>
-                <span id="panier-count">0</span> article(s)
-            </span>
-            <span class="badge bg-primary fs-6">
-                <i class="fas fa-dollar-sign me-1"></i>
-                <span id="panier-total">0.00</span> $
-            </span>
+<script type="application/json" id="donnees-caisse">{{ caisse|tojson }}</script>
+<div id="caisse">
+    <div class="barre">
+        <div class="repere"><i class="fas fa-cash-register me-1"></i> Caisse de {{ current_user.firstname or current_user.email }}</div>
+        <div class="d-flex gap-2">
+            <button id="actualiser" class="btn btn-outline-secondary btn-sm"><i class="fas fa-rotate"></i> Actualiser</button>
+            <button id="attente" class="btn btn-outline-primary btn-sm"><i class="fas fa-clock"></i> En attente <b id="nb-attente">0</b></button>
         </div>
     </div>
-
-    <!-- Interface principale responsive - CORRIGÉ -->
-    <div class="row g-4">
-        <!-- Section Ajout de produits -->
-        <div class="col-12 col-lg-6">  <!-- Changé de col-sm-6 à col-lg-6 -->
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-primary text-white py-3">
-                    <h5 class="card-title mb-0 d-flex align-items-center">
-                        <i class="fas fa-plus-circle me-2"></i> Ajouter un produit au panier
-                    </h5>
-                </div>
-                <div class="card-body">
-                    <div id="ajouterProduitForm">
-                        <label for="scan-code" class="form-label"><i class="fas fa-barcode me-2"></i>Code-barres</label>
-                        <div class="input-group mb-3">
-                            <input id="scan-code" class="form-control" autocomplete="off" placeholder="Scanner ou saisir puis Entrée">
-                            <button type="button" id="scan-ajout" class="btn btn-outline-primary">Ajouter</button>
-                        </div>
-                        <div class="mb-3">
-                            <button type="button" class="btn btn-primary w-100 d-flex align-items-center justify-content-center py-2" data-bs-toggle="modal" data-bs-target="#produitModal">
-                                <i class="fas fa-search me-2"></i> Sélectionner un produit
-                            </button>
-                        </div>
-
-                        <!-- Carte produit sélectionné -->
-                        <div class="card border-primary mb-3" id="produit-selectionne-card" style="display: none;">
-                            <div class="card-header bg-light py-2">
-                                <h6 class="card-title mb-0 fw-bold">Produit sélectionné</h6>
-                            </div>
-                            <div class="card-body py-2">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div>
-                                        <h6 class="mb-0 fw-semibold" id="nom-produit-text">Nom du produit</h6>
-                                        <small class="text-muted" id="stock-produit-text">Stock: 0</small>
-                                    </div>
-                                    <div class="text-end">
-                                        <span class="badge bg-success fs-6 fw-bold" id="prix-produit-text">0.00 $</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <input type="hidden" id="produit_id">
-
-                        <!-- Quantité et prix : deux champs côte à côte, sans tableau -->
-                        <div class="row g-2 mb-1">
-                            <div class="col-6">
-                                <label for="quantite" class="form-label">Quantité</label>
-                                <div class="input-group flex-nowrap">
-                                    <button type="button" class="btn btn-outline-secondary" id="decrement-qte" aria-label="Diminuer la quantité">
-                                        <i class="fas fa-minus"></i>
-                                    </button>
-                                    <input type="number" class="form-control text-center" id="quantite" name="quantite" value="1" min="1" required style="min-width: 2.75rem;">
-                                    <button type="button" class="btn btn-outline-secondary" id="increment-qte" aria-label="Augmenter la quantité">
-                                        <i class="fas fa-plus"></i>
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="col-6">
-                                <label for="prix" class="form-label">Prix unitaire</label>
-                                <div class="input-group flex-nowrap">
-                                    <input type="number" class="form-control text-end" id="prix" name="prix" step="0.01" min="0.01" required placeholder="0.00" style="min-width: 4rem;">
-                                    <span class="input-group-text">$</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <button type="button" class="btn btn-success w-100 mt-3 py-2 d-flex align-items-center justify-content-center" id="btn-ajouter-panier" disabled>
-                            <i class="fas fa-cart-plus me-2"></i> Ajouter au panier
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Section Panier -->
-        <div class="col-12 col-lg-6">  <!-- Changé de col-sm-6 à col-lg-6 -->
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-success text-white py-3">
-                    <h5 class="card-title mb-0 d-flex align-items-center">
-                        <i class="fas fa-shopping-basket me-2"></i> Panier
-                    </h5>
-                </div>
-                <div class="card-body d-flex flex-column">
-                    <div id="panier-container">
-                        <!-- Le panier sera chargé ici via AJAX -->
-                        <div class="d-flex flex-column align-items-center justify-content-center text-center py-5">
-                            <i class="fas fa-shopping-basket fa-3x text-muted mb-3"></i>
-                            <h5 class="text-muted">Votre panier est vide</h5>
-                            <p class="text-muted mb-4">Ajoutez des produits pour commencer une vente</p>
-                            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#produitModal">
-                                <i class="fas fa-plus me-1"></i> Ajouter un produit
-                            </button>
-                        </div>
-                    </div>
-                    
-                    <div class="mt-auto pt-3 border-top" id="finalisation-section" style="display: none;">
-                        <!-- Tableau pour le total -->
-                        <div class="table-responsive mb-3">
-                            <table class="table table-bordered table-success">
-                                <tbody>
-                                    <tr>
-                                        <td class="fw-bold text-end" style="width: 50%;">Total:</td>
-                                        <td class="fw-bold text-success text-end" style="width: 50%;">
-                                            <span id="total-panier">0.00</span> $
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <!-- Bouton pour vider le panier -->
-                        <div class="mb-3">
-                            <button type="button" id="btn-vider-panier" class="btn btn-outline-danger w-100 d-flex align-items-center justify-content-center py-2">
-                                <i class="fas fa-trash me-2"></i> Vider le panier
-                            </button>
-                        </div>
-
-                        <!-- Section Finalisation de vente -->
-                        <div class="card border-primary">
-                            <div class="card-header bg-light py-2">
-                                <h5 class="card-title mb-0 d-flex align-items-center">
-                                    <i class="fas fa-credit-card me-2"></i> Finaliser la vente
-                                </h5>
-                            </div>
-                            <div class="card-body">
-                                <form id="finaliserForm">
-                                    <div class="mb-3">
-                                        <label for="nom_client" class="form-label fw-semibold">Nom du client</label>
-                                        <input list="clientsList" type="text" class="form-control" id="nom_client" name="nom_client" required placeholder="Saisir le nom du client">
-                                        <input type="hidden" id="client_id" name="client_id" value="">
-                                        <datalist id="clientsList"></datalist>
-                                        <div class="form-text small">Sélectionnez un client fidèle si disponible ou saisissez un nouveau nom.</div>
-                                    </div>
-                                    
-                                    <!-- Options de paiement avec tableau -->
-                                    <div class="mb-3">
-                                        <label class="form-label fw-semibold">Mode de paiement</label>
-                                        <div class="table-responsive">
-                                            <table class="table table-bordered table-hover">
-                                                <tbody>
-                                                    <tr>
-                                                        <td class="text-center" style="width: 50%;">
-                                                            <div class="form-check">
-                                                                <input class="form-check-input" type="radio" name="paiement_type" id="paiement_comptant" value="comptant" checked>
-                                                                <label class="form-check-label w-100" for="paiement_comptant">
-                                                                    <i class="fas fa-money-bill-wave d-block mb-1 text-success fs-4"></i>
-                                                                    <span class="fw-semibold">Comptant</span>
-                                                                </label>
-                                                            </div>
-                                                        </td>
-                                                        <td class="text-center" style="width: 50%;">
-                                                            <div class="form-check">
-                                                                <input class="form-check-input" type="radio" name="paiement_type" id="paiement_credit" value="credit">
-                                                                <label class="form-check-label w-100" for="paiement_credit">
-                                                                    <i class="fas fa-credit-card d-block mb-1 text-primary fs-4"></i>
-                                                                    <span class="fw-semibold">Crédit</span>
-                                                                </label>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-                                    
-                                    <!-- Champ pour le montant en cash avec tableau -->
-                                    <div class="table-responsive" id="montant_cash_group" style="display: none;">
-                                        <table class="table table-bordered table-warning">
-                                            <tbody>
-                                                <tr>
-                                                    <td class="fw-semibold" style="width: 40%;">Montant payé en cash ($)</td>
-                                                    <td style="width: 60%;">
-                                                        <input type="number" class="form-control" id="montant_cash" name="montant_cash" step="0.01" min="0" value="0" placeholder="0.00">
-                                                        <div class="form-text small">Le reste sera comptabilisé comme crédit</div>
-                                                        <div class="text-danger small" id="credit-amount" style="display: none;">
-                                                            <i class="fas fa-exclamation-triangle"></i> Crédit: <span id="montant-credit">0.00</span> $
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                    <!-- Options de livraison -->
-                                    <div class="mb-3">
-                                        <label class="form-label fw-semibold">Options de livraison</label>
-                                        <div class="table-responsive">
-                                            <table class="table table-bordered table-hover">
-                                                <tbody>
-                                                    <tr>
-                                                        <td class="text-center" style="width: 50%;">
-                                                            <div class="form-check">
-                                                                <input class="form-check-input" type="radio" name="type_livraison" id="livraison_sur_place" value="sur_place" checked>
-                                                                <label class="form-check-label w-100" for="livraison_sur_place">
-                                                                    <i class="fas fa-store d-block mb-1 text-success fs-4"></i>
-                                                                    <span class="fw-semibold">Sur place</span>
-                                                                    <small class="d-block text-muted">Client emporte maintenant</small>
-                                                                </label>
-                                                            </div>
-                                                        </td>
-                                                        <td class="text-center" style="width: 50%;">
-                                                            <div class="form-check">
-                                                                <input class="form-check-input" type="radio" name="type_livraison" id="livraison_depot" value="depot">
-                                                                <label class="form-check-label w-100" for="livraison_depot">
-                                                                    <i class="fas fa-warehouse d-block mb-1 text-primary fs-4"></i>
-                                                                    <span class="fw-semibold">Au dépôt</span>
-                                                                    <small class="d-block text-muted">Livraison au dépôt</small>
-                                                                </label>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-
-                                    <!-- Lieu de retrait -->
-                                    <div class="mb-3" id="lieu_retrait_group" style="display: none;">
-                                        <label class="form-label fw-semibold">Lieu de retrait au dépôt</label>
-                                        <select class="form-select" name="lieu_retrait" id="lieu_retrait">
-                                            <option value="depot_principal">Dépôt principal</option>
-                                            <option value="depot_secondaire">Dépôt secondaire</option>
-                                            <option value="entrepot">Entrepôt central</option>
-                                        </select>
-                                        <div class="form-text">
-                                            Le client retirera sa commande à cet emplacement
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="alert alert-info mt-3" id="depot-warning" style="display: none;">
-                                        <i class="fas fa-info-circle me-2"></i>
-                                        Livraison au dépôt : Le stock sera réservé et déduit uniquement après confirmation par le responsable du dépôt. Le client devra retirer sa commande au lieu sélectionné.
-                                    </div>
-                                    
-                                    <button type="submit" id="btn-finaliser" class="btn btn-primary w-100 mt-3 py-2 d-flex align-items-center justify-content-center">
-                                        <i class="fas fa-check-circle me-2"></i> Finaliser la vente
-                                    </button>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+    <div id="message" role="alert" hidden></div>
+    <div id="incertain" class="alert alert-warning" hidden>
+        Confirmation en attente. Vérifiez le ticket avant de continuer.
+        <button id="verifier" class="btn btn-sm btn-dark">Vérifier</button>
+        <button id="renvoyer" class="btn btn-sm btn-outline-dark" hidden>Réessayer la même vente</button>
     </div>
+    <fieldset id="poste" class="poste">
+        <section class="panneau catalogue" aria-label="Catalogue">
+            <div class="barre"><h2>Produits <small id="nb-produits"></small></h2>
+                <select id="source" class="form-select form-select-sm w-auto" aria-label="Lieu des prochains ajouts">
+                    <option value="sur_place">Ajouter en boutique</option><option value="depot">Ajouter au dépôt</option>
+                </select>
+            </div>
+            <div class="recherche">
+                <i class="fas fa-search"></i>
+                <input type="search" id="scan-code" autocomplete="off" placeholder="Nom ou code-barres" aria-label="Rechercher un produit ou scanner un code-barres">
+                <kbd>F2</kbd>
+            </div>
+            <div class="ligne legende"><span>Article</span><span>Boutique</span><span>Dépôt libre</span><span>Prix</span><span></span></div>
+            <div id="produits"></div>
+            <button class="btn btn-primary mobile-panier" id="aller-panier" hidden></button>
+            <div class="aide">Entrée pour ajouter · F4 pour le client · F8 pour aller à la validation</div>
+        </section>
+        <section class="panneau panier" id="panier" aria-label="Panier">
+            <div class="barre"><h2>Panier <small id="panier-count"></small></h2>
+                <button id="suspendre" class="btn btn-sm btn-outline-primary"><i class="fas fa-pause"></i> Suspendre</button>
+                <button id="vider" class="btn btn-sm btn-outline-danger" title="Vider le panier" aria-label="Vider le panier"><i class="fas fa-trash"></i></button>
+            </div>
+            <div id="articles"></div>
+            <form id="finaliserForm" data-sans-blocage>
+                <div class="barre solde"><strong>Total</strong><output id="total-panier">0,00 $</output></div>
+                <div class="choix">
+                    <input type="radio" id="paiement_comptant" value="comptant" name="paiement" checked>
+                    <label for="paiement_comptant">Comptant</label>
+                    <input type="radio" id="paiement_credit" value="credit" name="paiement">
+                    <label for="paiement_credit">Crédit</label>
+                </div>
+                <label class="champ" for="nom_client">Client <span id="indication"></span></label>
+                <input id="nom_client" class="form-control" maxlength="100" autocomplete="off" list="clientsList" placeholder="Client de passage">
+                <datalist id="clientsList">{% for c in caisse.clients %}<option value="{{ c.nom }}"></option>{% endfor %}</datalist>
+                <div id="avance" hidden>
+                    <label for="montant_cash" class="champ">Acompte ($)</label>
+                    <input type="number" class="form-control" step="0.01" min="0" id="montant_cash" value="0">
+                    <div class="barre mt-2"><span>Reste à payer</span><b id="montant-credit"></b></div>
+                </div>
+                <div id="retrait" hidden>
+                    <label for="lieu_retrait" class="champ">Lieu de retrait</label>
+                    <select id="lieu_retrait" class="form-select">
+                        <option value="depot_principal">Dépôt principal</option>
+                        <option value="depot_secondaire">Dépôt secondaire</option>
+                        <option value="entrepot">Entrepôt central</option>
+                    </select>
+                </div>
+                <p class="small mt-2 mb-0" id="repartition"></p>
+                <button class="btn btn-primary w-100 mt-3 py-3 fw-bold" id="btn-finaliser">Valider la vente</button>
+            </form>
+        </section>
+    </fieldset>
+
+    <dialog id="file-caisse" aria-label="Ventes en attente">
+        <button class="btn-close float-end" aria-label="Fermer" data-fermer></button>
+        <h2>Ventes en attente</h2>
+        <p class="small text-muted">Sur ce navigateur uniquement. Le stock sera vérifié à la vente. Le panier actif sera mis en attente si vous en reprenez un autre.</p>
+        <div id="suspensions"></div>
+    </dialog>
+    <dialog id="ticket" aria-label="Facture de vente">
+        <div id="recu"></div>
+        <div class="barre mt-3"><button class="btn btn-outline-primary" id="imprimer">Imprimer</button>
+            <button class="btn btn-primary" data-fermer>Nouvelle vente</button></div>
+    </dialog>
 </div>
-
-<!-- Modale pour la sélection des produits -->
-<div class="modal fade" id="produitModal" tabindex="-1" aria-labelledby="produitModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title" id="produitModalLabel">
-                    <i class="fas fa-boxes me-2"></i> Sélectionner un produit
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <!-- Champ de recherche dans la modale -->
-                <div class="mb-3">
-                    <div class="input-group">
-                        <span class="input-group-text bg-light">
-                            <i class="fas fa-search text-muted"></i>
-                        </span>
-                        <input type="text" id="searchProduitModal" autocomplete="off" class="form-control" placeholder="Nom ou code-barres…">
-                        <button class="btn btn-outline-secondary" type="button" id="btn-recherche">
-                            <i class="fas fa-search"></i>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Liste des produits dans la modale -->
-                <div id="produitListModal" class="list-group" style="max-height: 400px; overflow-y: auto;">
-                    <!-- Les produits seront chargés via AJAX -->
-                    <div class="text-center py-4">
-                        <div class="spinner-border text-primary" role="status">
-                            <span class="visually-hidden">Chargement...</span>
-                        </div>
-                        <p class="mt-2 text-muted">Chargement des produits...</p>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fermer</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Modale pour la facture générée -->
-<div class="modal fade" id="factureModal" tabindex="-1" aria-labelledby="factureModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl">
-        <div class="modal-content">
-            <div class="modal-header bg-gradient-primary text-white">
-                <h5 class="modal-title" id="factureModalLabel">
-                    <i class="fas fa-receipt me-2"></i> Facture générée
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <div id="facture-content">
-                    <!-- La facture sera chargée ici -->
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-primary" onclick="imprimerFacture()">
-                    <i class="fas fa-print me-2"></i> Imprimer
-                </button>
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                    <i class="fas fa-times me-2"></i> Fermer
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
 {% endblock %}

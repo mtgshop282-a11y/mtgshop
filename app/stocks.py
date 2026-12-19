@@ -40,13 +40,18 @@ def quantite_restante():
                 else_=Ventes.quantite)
 
 
+def ligne_depot():
+    return (Factures.type_livraison == "depot") | (
+        (Factures.type_livraison == "mixte") & Ventes.retrait_depot.is_(True))
+
+
 def reserve_produit():
     """Sous-requête corrélée aux produits visibles dans une recherche ou un panier."""
     return db.session.query(func.coalesce(func.sum(quantite_restante()), 0)).select_from(Ventes).join(
         LivraisonDepot, LivraisonDepot.facture_id == Ventes.facture_id).join(
         Factures, Factures.id == Ventes.facture_id).filter(
         Ventes.produit_id == Produits.id, LivraisonDepot.statut.in_(EN_COURS),
-        Factures.annulee.is_not(True), Factures.type_livraison=="depot"
+        Factures.annulee.is_not(True), ligne_depot()
     ).correlate(Produits).scalar_subquery()
 
 
@@ -55,7 +60,7 @@ def reservations(exclure=None, produits=None):
         LivraisonDepot, LivraisonDepot.facture_id == Ventes.facture_id
     ).join(Factures, Factures.id == Ventes.facture_id).filter(
         LivraisonDepot.statut.in_(EN_COURS),
-        Factures.annulee.is_not(True), Factures.type_livraison == "depot")
+        Factures.annulee.is_not(True), ligne_depot())
     if produits is not None:
         requete = requete.filter(Ventes.produit_id.in_(produits))
     if exclure is not None:

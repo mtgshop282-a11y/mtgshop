@@ -1,5 +1,6 @@
 from . import db,bcrypt
 from datetime import datetime
+from decimal import Decimal
 from flask_login import UserMixin
 from sqlalchemy import JSON
 from uuid import uuid4
@@ -181,6 +182,8 @@ class Ventes(Locale, db.Model):
     # Prix figés au moment de la vente : le bénéfice et la remise ne bougent plus
     # si le catalogue change ensuite (vides pour les ventes antérieures).
     prix_achat_unitaire = db.Column(db.Numeric(16, 2), nullable=True)
+    # Les anciennes factures utilisent leur mode global.
+    retrait_depot = db.Column(db.Boolean, nullable=True)
     prix_catalogue_unitaire = db.Column(db.Numeric(16, 2), nullable=True)
 
     produit = db.relationship('Produits', backref='ventes')
@@ -193,8 +196,8 @@ class Ventes(Locale, db.Model):
     def remise(self):
         """Remise totale accordée sur la ligne (0 si vendue au prix catalogue ou au-dessus)."""
         if self.prix_catalogue_unitaire is None:
-            return 0
-        return max(0.0, round((self.prix_catalogue_unitaire - self.prix_unitaire) * self.quantite, 2))
+            return Decimal('0.00')
+        return max(Decimal('0.00'), self.prix_catalogue_unitaire * self.quantite - self.montant_total)
     benefice = db.relationship('Benefices', backref='vente', uselist=False)
 
     def __repr__(self):

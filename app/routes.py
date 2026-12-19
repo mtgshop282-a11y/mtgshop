@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlparse
 import uuid, hashlib, json
+from types import SimpleNamespace
 from sqlalchemy import case
 from .models import RecuVente, BonDepot, LigneBonDepot
 from sqlalchemy.exc import IntegrityError
@@ -775,6 +776,29 @@ def confirmation_vente(cle):
     return jsonify(success=False, message="Aucune confirmation disponible."), 404
 
 
+def _articles_caisse(articles):
+    """Le navigateur prépare le panier. Prix négociés et stocks sont validés ici."""
+    if not isinstance(articles, list) or not 1 <= len(articles) <= 500:
+        raise ValueError("Le panier doit contenir entre 1 et 500 lignes.")
+    panier = []
+    for n, ligne in enumerate(articles, 1):
+        if not isinstance(ligne, dict):
+            raise ValueError("Article invalide.")
+        pid, q, mode = (ligne.get(k) for k in ("produit_id", "quantite", "retrait"))
+        prix = montant_decimal(ligne.get("prix"))
+        if (type(pid) is not int or not 0 < pid <= 2147483647 or type(q) is not int
+                or not 0 < q <= 2147483647 or prix <= 0 or mode not in TYPES_LIVRAISON):
+            raise ValueError("Vérifiez les quantités, les prix et le lieu de retrait.")
+        panier.append(SimpleNamespace(id=n, produit_id=pid, quantite=q, prix=prix, retrait=mode))
+    produits = {p.id:p for p in Produits.query.filter(
+        Produits.id.in_({i.produit_id for i in panier})).order_by(Produits.id).with_for_update().all()}
+    for item in panier:
+        if item.produit_id not in produits:
+            raise ValueError("Article indisponible dans cette boutique.")
+        item.produit = produits[item.produit_id]
+    return panier
+
+
 @bp.route('/api/ventes/finaliser', methods=['POST'])
 @login_required
 @permission_required('gestion_ventes')
@@ -833,8 +857,34 @@ def api_finaliser_vente():
                 'message': 'Session invalide.'
             }), 400
         
-        panier = Panier.query.options(joinedload(Panier.produit)).filter_by(
-            session_id=session_id).order_by(Panier.produit_id, Panier.id).with_for_update(of=Panier).all()
+        direct = "articles_caisse" in data
+        if direct:
+            if not cle or not isinstance(data.get("lignes"), list):
+                return jsonify(success=False, message="Référence de caisse manquante."), 400
+            try:
+                panier = _articles_caisse(data["articles_caisse"])
+            except ValueError as erreur:
+                return jsonify(success=False, message=str(erreur)), 400
+            modes = {i.retrait for i in panier}
+            type_livraison = "mixte" if len(modes) > 1 else panier[0].retrait
+            if type_livraison == "sur_place":
+                lieu_retrait = "magasin"
+                nom_client = nom_client or "Client de passage"
+            elif not nom_client or nom_client.casefold() == "client de passage":
+                return jsonify(success=False, message="Indiquez le client du dépôt."), 400
+            elif lieu_retrait not in ("depot_principal", "depot_secondaire", "entrepot"):
+                return jsonify(success=False, message="Précisez le dépôt de retrait."), 400
+            if len(nom_client) > 100:
+                return jsonify(success=False, message="Nom de client trop long."), 400
+        # Compatibilité avec les paniers créés par la caisse précédente.
+        existant = []
+        if not direct or data["lignes"]:
+            existant = Panier.query.options(joinedload(Panier.produit)).filter_by(
+                session_id=session_id).order_by(Panier.produit_id, Panier.id).with_for_update(of=Panier).all()
+        if not direct:
+            panier = existant
+            for item in panier:
+                item.retrait = type_livraison
 
         # Après le verrou, une requête concurrente peut avoir déjà validé le ticket.
         if cle:
@@ -844,7 +894,7 @@ def api_finaliser_vente():
                     return jsonify(success=False, message="Cette référence a déjà servi."), 409
                 return current_app.response_class(recu.ticket, mimetype="application/json")
         if "lignes" in data:
-            actuel = [[x.id, x.produit_id, x.quantite, int(x.prix * 100)] for x in panier]
+            actuel = [[x.id, x.produit_id, x.quantite, int(x.prix * 100)] for x in existant]
             if data["lignes"] != actuel:
                 return jsonify(success=False, message="Panier modifié. Rechargez la caisse."), 409
 
@@ -859,8 +909,11 @@ def api_finaliser_vente():
         lignes = {item.id: (Decimal(str(item.prix)) * item.quantite).quantize(
             Decimal('0.01'), rounding=ROUND_HALF_UP) for item in panier}
         total = sum(lignes.values())
-        montant_total = montant_decimal(total)
-        
+        try:
+            montant_total = montant_decimal(total)
+        except ValueError:
+            return jsonify(success=False, message="Total hors limite."), 400
+
         # Détection du type de paiement
         paiement_credit = (paiement_type == 'credit')
         a_ete_en_credit = paiement_credit
@@ -877,17 +930,19 @@ def api_finaliser_vente():
         else:
             montant_cash = montant_total
 
-        if type_livraison == 'depot':
+        depot = [i for i in panier if i.retrait == "depot"]
+        magasin = [i for i in panier if i.retrait == "sur_place"]
+        if depot:
             try:
-                stocks.verifier_depot((i.produit_id, i.quantite) for i in panier)
+                stocks.verifier_depot((i.produit_id, i.quantite) for i in depot)
             except ValueError as erreur:
                 db.session.rollback()
                 return jsonify(success=False, message=str(erreur)), 400
 
-        if type_livraison == 'sur_place':
+        if magasin:
             # Un seul UPDATE conditionnel, y compris pour plusieurs lignes du même article.
             besoin = {}
-            for item in panier:
+            for item in magasin:
                 besoin[item.produit_id] = besoin.get(item.produit_id, 0) + item.quantite
             qte = case(besoin, value=Produits.id)
             nb = Produits.query.filter(Produits.id.in_(besoin.keys()),
@@ -922,7 +977,7 @@ def api_finaliser_vente():
                 db.session.rollback()
                 return jsonify(success=False, message="Produit introuvable."), 404
             
-            if type_livraison == 'sur_place':
+            if item.retrait == 'sur_place':
                 # Enregistrer la transaction
                 transaction = TransactionsProduit(
                     produit_id=produit.id,
@@ -945,6 +1000,7 @@ def api_finaliser_vente():
             nouvelle_vente = Ventes(
                 produit_id=item.produit_id,
                 facture_id=facture_id,
+                retrait_depot=item.retrait == "depot",
                 quantite=item.quantite,
                 montant_total=lignes[item.id],
                 prix_achat_unitaire=produit.prix_achat,
@@ -955,7 +1011,7 @@ def api_finaliser_vente():
         
         # ========== CRÉATION DE LA LIVRAISON SI NÉCESSAIRE ==========
         livraison_info = None
-        if type_livraison == 'depot':
+        if depot:
             nouvelle_livraison = LivraisonDepot(
                 facture_id=facture_id,
                 vendeur_id=current_user.id,
@@ -985,17 +1041,20 @@ def api_finaliser_vente():
                            f"Vente facture #{facture_id} - {nom_client or 'client'}", facture_id)
         
         # Une seconde validation du même panier doit annuler toute la vente.
-        supprimees = Panier.query.filter_by(session_id=session_id).filter(
-            Panier.id.in_([item.id for item in panier])).delete(synchronize_session=False)
-        if supprimees != len(panier):
-            db.session.rollback()
-            return jsonify(success=False, message="Panier modifié. Actualisez la page."), 409
-        
+        if existant:
+            supprimees = Panier.query.filter_by(session_id=session_id).filter(
+                Panier.id.in_([item.id for item in existant])).delete(synchronize_session=False)
+            if supprimees != len(existant):
+                db.session.rollback()
+                return jsonify(success=False, message="Panier modifié. Actualisez la page."), 409
+
         # Préparer le ticket avant expiration des objets au commit, sans relire la vente.
         ventes_data = []
         for vente, nom_produit in lignes_ticket:
             ventes_data.append({
                 'produit_nom': nom_produit,
+                'produit_id': vente.produit_id,
+                'retrait': 'depot' if vente.retrait_depot else 'sur_place',
                 'quantite': vente.quantite,
                 'prix_unitaire': float(vente.montant_total / vente.quantite) if vente.quantite > 0 else 0,
                 'prix_catalogue': float(vente.prix_catalogue_unitaire or 0),
@@ -1025,12 +1084,12 @@ def api_finaliser_vente():
         
         # Message personnalisé selon le type
         if paiement_credit:
-            if type_livraison == 'depot':
+            if depot:
                 response_data['message'] = f'Vente crédit #{facture_id} enregistrée! Commande à préparer au dépôt.'
             else:
                 response_data['message'] = f'Vente crédit #{facture_id} enregistrée avec succès!'
         else:
-            if type_livraison == 'depot':
+            if depot:
                 response_data['message'] = f'Vente comptant #{facture_id} enregistrée! Commande à préparer au dépôt.'
             else:
                 response_data['message'] = f'Vente comptant #{facture_id} enregistrée avec succès!'
@@ -1053,23 +1112,23 @@ def api_finaliser_vente():
 @login_required
 @permission_required('gestion_ventes')
 def ventes():
-    """Page principale des ventes - version AJAX"""
-    # Pour la version AJAX, on ne charge plus le panier ici
-    # Il sera chargé via JavaScript après le chargement de la page
-    
-    # On garde juste les produits pour la modale initiale (optionnel)
-    produits = Produits.query.order_by(Produits.nom.asc()).limit(50).all()
-    
-    # On vérifie juste la session
-    session_id = request.cookies.get('session_id')
+    session_id = request.cookies.get("session_id")
+    panier, _ = _panier_json(session_id)
+    produits = [dict(id=pid, nom=nom, code=code, prix=str(prix), magasin=mag or 0,
+                     depot=max(0, (dep or 0) - reserve))
+                for pid, nom, code, prix, mag, dep, reserve in db.session.query(
+                    Produits.id, Produits.nom, Produits.code_barres, Produits.prix,
+                    Produits.quantite, Produits.quantite_depot, stocks.reserve_produit()
+                ).order_by(Produits.nom, Produits.id)]
+    clients = [dict(id=i, nom=n) for i,n in db.session.query(Clients.id, Clients.nom).order_by(Clients.nom)]
+    response = make_response(render_template("ventes_ajax.html", caisse=dict(
+        produits=produits, clients=clients, panier=panier)))
     if not session_id:
-        session_id = str(uuid.uuid4())
-        response = make_response(render_template('ventes_ajax.html', produits=produits))
-        response.set_cookie('session_id', session_id, max_age=60*60*24*7, httponly=True,
-                            secure=current_app.config['SESSION_COOKIE_SECURE'], samesite='Lax')  # 7 jours
-        return response
-    
-    return render_template('ventes_ajax.html', produits=produits)
+        response.set_cookie("session_id", str(uuid.uuid4()), max_age=60*60*24*7, httponly=True,
+                            secure=current_app.config["SESSION_COOKIE_SECURE"], samesite="Lax")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
 # ==================== ROUTES DE FACTURES ====================
 
 
@@ -1083,7 +1142,7 @@ def details_facture(id):
     
     # Récupérer les infos de livraison si elles existent
     livraison_info = None
-    if facture.type_livraison == 'depot':
+    if facture.type_livraison in ('depot', 'mixte'):
         livraison_info = LivraisonDepot.query.filter_by(facture_id=facture.id).first()
     
     # Le template details_facture.html n'existe pas : on affiche la facture imprimable
@@ -1117,13 +1176,15 @@ def details_facture_json(id):
         'annulation_possible': annulation_possible,
         'vendeur': ((f"{facture.vendeur.firstname or ''} {facture.vendeur.lastname or ''}".strip() or facture.vendeur.email)
                     if facture.vendeur else None),
-        'remise_totale': round(sum(v.remise for v in ventes), 2)
+        'remise_totale': float(sum(v.remise for v in ventes))
     }
     
     ventes_data = []
     for vente in ventes:
         ventes_data.append({
-            'produit_id': vente.produit_id,  # AJOUTÉ
+            'produit_id': vente.produit_id,
+            'retrait': 'depot' if facture.type_livraison == 'depot' or (
+                facture.type_livraison == 'mixte' and vente.retrait_depot) else 'sur_place',
             'produit_nom': vente.produit.nom if vente.produit else 'Produit supprimé',
             'remise': float(vente.remise),
             'quantite': vente.quantite,
@@ -1169,9 +1230,11 @@ def annuler_facture(facture_id):
         for vente in ventes:
             produit = Produits.query.filter_by(id=vente.produit_id).with_for_update().first_or_404()
             retour = vente.quantite if livraison and livraison.statut == "livree" else remises.get(vente.id, 0)
-            if facture.type_livraison == 'depot' and not retour:
+            au_depot = facture.type_livraison == "depot" or (
+                facture.type_livraison == "mixte" and vente.retrait_depot)
+            if au_depot and not retour:
                 continue  # rien à restaurer : le stock dépôt n'avait pas bougé
-            if facture.type_livraison == 'sur_place':
+            if not au_depot:
                 produit.quantite += vente.quantite
                 transaction = TransactionsProduit(
                     produit_id=produit.id,
@@ -1259,6 +1322,8 @@ def modifier_facture():
         if montant_cash < 0:
             return jsonify({'success': False, 'message': 'Le montant cash ne peut pas être négatif.'}), 400
 
+        if facture.type_livraison == "mixte":
+            return jsonify(success=False, message="Une facture mixte ne peut pas être réécrite."), 409
         if BonDepot.query.join(BonDepot.livraison).filter(LivraisonDepot.facture_id == facture_id).first():
             return jsonify(success=False, message="Facture liée à un bon de livraison. Modification impossible."), 409
         # Récupérer les ventes existantes
@@ -2550,7 +2615,7 @@ def _cumuls_depot(livraison_id):
 
 def _reste_depot():
     return db.session.query(func.sum(stocks.quantite_restante())).filter(
-        Ventes.facture_id == Factures.id).correlate(Factures, LivraisonDepot).scalar_subquery()
+        Ventes.facture_id == Factures.id, stocks.ligne_depot()).correlate(Factures, LivraisonDepot).scalar_subquery()
 
 
 @bp.route("/depot/bons/<int:id>")
@@ -2591,7 +2656,7 @@ def gestion_livraisons():
     if tri not in tris:
         tri = "date"
     articles = db.session.query(func.sum(Ventes.quantite)).filter(
-        Ventes.facture_id == Factures.id).correlate(Factures).scalar_subquery()
+        Ventes.facture_id == Factures.id, stocks.ligne_depot()).correlate(Factures).scalar_subquery()
     lignes = query.options(contains_eager(LivraisonDepot.facture)).add_columns(
         articles, _reste_depot()).order_by(tris[tri], LivraisonDepot.id.desc())
     return render_template("gestion_livraisons.html", lignes=listes.portion(lignes, nav),
@@ -2606,7 +2671,8 @@ def livraison_details_ajax(id):
     livraison = LivraisonDepot.query.options(joinedload(LivraisonDepot.facture),
         joinedload(LivraisonDepot.prepareur)).filter_by(id=id).first_or_404()
     ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(
-        facture_id=livraison.facture_id).all()
+        facture_id=livraison.facture_id).filter(
+            Ventes.retrait_depot.is_(True) if livraison.facture.type_livraison == "mixte" else True).all()
     bons = BonDepot.query.filter_by(livraison_id=id).order_by(BonDepot.numero.desc()).all()
     remises = _cumuls_depot(id) if bons else {}
     if livraison.statut == 'livree' and not bons:
@@ -2636,7 +2702,7 @@ def update_statut_livraison(id):
         return jsonify(success=False, message="Notes invalides."), 400
     if data.get("statut_attendu", ancien) != ancien:
         return jsonify(success=False, message="Commande modifiée. Actualisez la liste."), 409
-    if facture.annulee or facture.type_livraison != "depot":
+    if facture.annulee or facture.type_livraison not in ("depot", "mixte"):
         return jsonify(success=False, message="Facture indisponible pour le dépôt."), 409
     if ancien == "livree" or (ancien == "partielle" and statut != "livree"):
         return jsonify(success=False, message="Retrait déjà enregistré. Vérifiez les bons."), 409
@@ -2650,7 +2716,9 @@ def update_statut_livraison(id):
         bon = None
         if statut != "annulee":
             ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(
-                facture_id=facture.id).order_by(Ventes.id).all()
+                facture_id=facture.id).filter(
+                    Ventes.retrait_depot.is_(True) if facture.type_livraison == "mixte" else True
+                ).order_by(Ventes.id).all()
             if not ventes:
                 raise ValueError("Aucun article à livrer.")
             remises = _cumuls_depot(id) if ancien == "partielle" else {}

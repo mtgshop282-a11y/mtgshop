@@ -224,6 +224,7 @@
                                 <option value="">Tous les types</option>
                                 <option value="sur_place">Sur place</option>
                                 <option value="depot">Dépôt</option>
+                                <option value="mixte">Mixte</option>
                             </select>
                         </div>
                     </div>
@@ -386,7 +387,9 @@
                             <td class="text-end text-success fw-semibold">{{ "%.2f"|format(facture.montant_cash) }} $</td>
                             <td class="text-end text-warning fw-semibold">{{ "%.2f"|format(facture.montant_credit) }} $</td>
                             <td class="text-center d-none d-lg-table-cell">
-                                {% if facture.type_livraison == 'depot' %}
+                                {% if facture.type_livraison == 'mixte' %}
+                                    <span class="badge bg-primary">Mixte</span>
+                                {% elif facture.type_livraison == 'depot' %}
                                     <span class="badge bg-info">Dépôt</span>
                                 {% else %}
                                     <span class="badge bg-secondary">Sur place</span>
@@ -405,11 +408,13 @@
                                             title="Ouvrir le détail pour annuler">
                                         <i class="fas fa-ban"></i>
                                     </button>
+                                    {% if facture.type_livraison != 'mixte' %}
                                     <button class="btn btn-outline-warning edit-facture-btn"
                                             data-facture-id="{{ facture.id }}"
                                             title="Modifier la facture">
                                         <i class="fas fa-edit"></i>
                                     </button>
+                                    {% endif %}
                                     {% endif %}
                                     <button class="btn btn-outline-secondary print-facture-btn"
                                             data-facture-id="{{ facture.id }}"
@@ -876,6 +881,12 @@ function chargerDetailsFacture(factureId) {
         });
 }
 
+function articleAvecRetrait(vente) {
+    const span = document.createElement('span');
+    span.textContent = vente.produit_nom || '';
+    return span.innerHTML + ' · ' + (vente.retrait === 'depot' ? 'Dépôt' : 'Boutique');
+}
+
 // Fonction pour afficher les détails dans la modale
 function afficherDetailsFacture(data) {
     const { facture, ventes } = data;
@@ -884,7 +895,7 @@ function afficherDetailsFacture(data) {
     ventes.forEach(vente => {
         produitsHTML += `
             <tr>
-                <td>${vente.produit_nom}</td>
+                <td>${articleAvecRetrait(vente)}</td>
                 <td class="text-center">${vente.quantite}</td>
                 <td class="text-end">${vente.prix_unitaire.toFixed(2)} $</td>
                 <td class="text-end fw-bold">${vente.montant_total.toFixed(2)} $</td>
@@ -1346,7 +1357,7 @@ function afficherFacturePourImpression(data) {
     `;
     
     ventes.forEach(vente => {
-        const nomProduit = vente.produit_nom || '';
+        const nomProduit = articleAvecRetrait(vente);
         html += `
                         <tr>
                             <td style="border: 1px solid #000; padding: 5px; font-size: 11px; font-weight: bold; text-align: center; vertical-align: top;">
