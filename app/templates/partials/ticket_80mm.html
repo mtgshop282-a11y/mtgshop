@@ -51,7 +51,7 @@ button { display:none }
     {% include 'partials/entete_boutique.html' %}
     <div aria-hidden="true" class="receipt-divider">================================</div>
     <h1>{% block entete %}{% endblock %}</h1>
-    {% if facture.annulee %}<div class="framed-section"><b>FACTURE ANNULÉE</b></div>{% endif %}
+    {% if facture and facture.annulee %}<div class="framed-section"><b>FACTURE ANNULÉE</b></div>{% endif %}
 </header>
 {% block contenu_ticket %}{% endblock %}
 </main>

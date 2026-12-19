@@ -190,10 +190,12 @@
                     {% set _ = liens.append(('/gestion_livraisons', 'fa-truck', 'Livraisons', 'Commandes du dépôt', 'kpi-3')) %}
                 {% endif %}
                 {% if current_user.has_permission('gestion_caise') %}
-                    {% set _ = liens.append(('/gestion_caisse', 'fa-wallet', 'Caisse', 'Entrées et sorties d\'argent', 'kpi-5')) %}
+                    {% set _ = liens.append(('/gestion_caisse', 'fa-wallet', 'Caisses', 'Caisse principale et vendeurs', 'kpi-5')) %}
+                {% elif current_user.has_permission('gestion_ventes') %}
+                    {% set _ = liens.append(('/gestion_caisse', 'fa-wallet', 'Ma caisse', 'Solde, remise et clôture', 'kpi-5')) %}
                 {% endif %}
                 {% if current_user.has_permission('gestion_banque') %}
-                    {% set _ = liens.append(('/gestion_compte_bancaire', 'fa-university', 'Banque', 'Dépôts et retraits', 'kpi-2')) %}
+                    {% set _ = liens.append(('/gestion_compte_bancaire', 'fa-university', 'Banque centrale' if current_user.is_admin() else 'Banque', 'Toutes les boutiques' if current_user.is_admin() else 'Mouvements de la boutique', 'kpi-2')) %}
                 {% endif %}
                 {% if current_user.has_permission('gestion_depenses_ordinaires') %}
                     {% set _ = liens.append(('/depenses_ordinaires', 'fa-receipt', 'Dépenses', 'Charges courantes', 'kpi-6')) %}

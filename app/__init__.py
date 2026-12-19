@@ -52,7 +52,17 @@ def _database_uri(db_dir):
 
 
 # Colonnes ajoutées après la création de la base : (table, colonne, type SQL)
-COLONNES_AJOUTEES = [
+COLONNES_TRESORERIE = [
+    ("caisse", "vendeur_id", 'INTEGER REFERENCES "user"(id)'),
+    ("clotures_caisse", "vendeur_id", 'INTEGER REFERENCES "user"(id)'),
+    ("caisse", "operateur", "VARCHAR(100)"),
+    ("compte_bancaire", "operateur", "VARCHAR(100)"),
+    ("caisse", "reference", "VARCHAR(32)"),
+    ("compte_bancaire", "reference", "VARCHAR(32)"),
+]
+
+
+COLONNES_AJOUTEES = COLONNES_TRESORERIE + [
     ('boutiques', 'adresse', 'VARCHAR(160)'),
     ('boutiques', 'numero_impot', 'VARCHAR(64)'),
     ('boutiques', 'telephone', 'VARCHAR(64)'),
@@ -160,12 +170,22 @@ def create_app(*, verifier_schema_neon=False):
             absentes = {t.name for t in ajouts} - {nom for nom, _ in colonnes}
             existantes = {c for c in attendues if c[0] not in absentes}
             ajout_retrait = ("ventes", "retrait_depot") not in colonnes
-            if not (existantes - {("ventes", "retrait_depot")}).issubset(colonnes):
+            ajouts_finance = {(table, champ) for table, champ, _ in COLONNES_TRESORERIE}
+            manquantes = ajouts_finance - colonnes
+            if not (existantes - ajouts_finance - {("ventes", "retrait_depot")}).issubset(colonnes):
                 raise RuntimeError("Schéma PostgreSQL incomplet. Vérifiez les migrations.")
             db.session.remove()
-            if absentes or ajout_retrait:
+            if absentes or ajout_retrait or manquantes:
                 with db.engine.begin() as conn:
                     conn.execute(text("SELECT pg_advisory_xact_lock(715025)"))
+                    if manquantes:
+                        for table, champ, type_sql in COLONNES_TRESORERIE:
+                            if (table, champ) in manquantes:
+                                conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{champ}" {type_sql}'))
+                        for nom in ("caisse", "compte_bancaire"):
+                            for index in db.metadata.tables[nom].indexes:
+                                if index.name.startswith(("ix_journal_", "ix_facture_")):
+                                    index.create(conn, checkfirst=True)
                     if ajout_retrait:
                         conn.execute(text("ALTER TABLE ventes ADD COLUMN IF NOT EXISTS retrait_depot BOOLEAN"))
                     if absentes:

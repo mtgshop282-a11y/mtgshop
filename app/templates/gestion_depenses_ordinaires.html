@@ -115,8 +115,8 @@
                 <label class="form-label w-100">Paiement de cette dépense
                     <select class="form-select" name="compte">
                         <option value="">Sans mouvement automatique</option>
-                        {% if current_user.has_permission('gestion_caise') %}<option value="caisse">Espèces · déduire de la caisse</option>{% endif %}
-                        {% if current_user.has_permission('gestion_banque') %}<option value="banque">Virement · déduire de la banque</option>{% endif %}
+                        {% if current_user.has_permission('gestion_caise') %}<option value="caisse">Espèces · caisse principale</option>{% endif %}
+                        {% if current_user.is_admin() %}<option value="banque">Virement · déduire de la banque</option>{% endif %}
                     </select>
                     <small class="text-muted">Si la sortie a déjà été enregistrée, gardez le premier choix.</small>
                 </label>

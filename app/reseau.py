@@ -18,7 +18,7 @@ DROITS = {
     "gestion_ventes":"Vendre et encaisser", "voir_historique_vente":"Historique des ventes",
     "gestion_produits":"Gérer le catalogue et le magasin", "gestion_depot":"Gérer le dépôt",
     "voir_stock_boutique":"Voir le magasin", "voir_stock_depot":"Voir le dépôt",
-    "voir_stock_globale":"Stock global", "gestion_caise":"Caisse", "gestion_banque":"Banque",
+    "voir_stock_globale":"Stock global", "gestion_caise":"Toutes les caisses de la boutique", "gestion_banque":"Banque de la boutique",
     "gestion_depenses_ordinaires":"Dépenses", "gestion_depenses_recurrentes":"Dépenses récurrentes",
     "voir_benefice":"Résultats", "gestion_livraisons":"Livraisons",
     "gestion_transactions_stock_boutique":"Mouvements magasin"

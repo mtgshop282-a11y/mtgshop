@@ -152,14 +152,14 @@
                 {% endif %}
 
                 {# ---------- Finances ---------- #}
-                {% if current_user.has_permission('gestion_caise') or current_user.has_permission('gestion_banque') or current_user.has_permission('voir_benefice') or current_user.has_permission('gestion_depenses_ordinaires') or current_user.has_permission('gestion_depenses_recurrentes') %}
+                {% if current_user.has_permission('gestion_ventes') or current_user.has_permission('gestion_caise') or current_user.has_permission('gestion_banque') or current_user.has_permission('voir_benefice') or current_user.has_permission('gestion_depenses_ordinaires') or current_user.has_permission('gestion_depenses_recurrentes') %}
                     <div class="nav-section">Finances</div>
-                    {% if current_user.has_permission('gestion_caise') %}
+                    {% if current_user.has_permission('gestion_caise') or current_user.has_permission('gestion_ventes') %}
+                        {{ nav_item('routes.gestion_caisse', '/gestion_caisse', 'fa-wallet', 'Caisses' if current_user.has_permission('gestion_caise') else 'Ma caisse') }}
                         {{ nav_item('finance.caisse', '/finance/caisse', 'fa-scale-balanced', 'Clôture et virements') }}
-                        {{ nav_item('routes.gestion_caisse', '/gestion_caisse', 'fa-wallet', 'Caisse') }}
                     {% endif %}
                     {% if current_user.has_permission('gestion_banque') %}
-                        {{ nav_item('routes.gestion_compte_bancaire', '/gestion_compte_bancaire', 'fa-university', 'Compte bancaire') }}
+                        {{ nav_item('routes.gestion_compte_bancaire', '/gestion_compte_bancaire', 'fa-university', 'Banque centrale' if current_user.is_admin() else 'Banque de la boutique') }}
                     {% endif %}
                     {% if current_user.has_permission('gestion_depenses_ordinaires') %}
                         {{ nav_item('routes.gestion_depenses_ordinaires', '/depenses_ordinaires', 'fa-receipt', 'Dépenses ordinaires') }}

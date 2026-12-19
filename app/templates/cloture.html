@@ -1,60 +1,85 @@
 {% extends 'layout.html' %}
-{% block title %}Clôture et virements{% endblock %}
+{% block title %}Clôture et transferts - MKM Shop{% endblock %}
 {% block content %}
 {% for niveau, message in get_flashed_messages(with_categories=true) %}
 <div class="alert alert-{{ niveau }}" role="status">{{ message }}</div>
 {% endfor %}
-<div class="d-flex flex-wrap justify-content-between gap-2 mb-4">
-<h2><i class="fas fa-scale-balanced"></i> Clôture et virements</h2>
-<a href="/gestion_caisse" class="btn btn-outline-primary">Journal de caisse</a>
+<div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+    <div><div class="text-muted small">{{ g.site.nom }} · {{ 'Caisse individuelle #' ~ vendeur if vendeur else 'Espèces' }}</div>
+    <h1 class="h4">{{ nom }}</h1></div>
+    <a class="btn btn-outline-primary align-self-center" href="{{ url_for('routes.gestion_caisse',vendeur=vendeur or 0) }}">Journal de caisse</a>
 </div>
+{% macro identite() %}
+<input type="hidden" name="numero" value="{{ numero }}">
+<input type="hidden" name="vendeur" value="{{ vendeur or 0 }}">
+{% endmacro %}
 <div class="row g-3 mb-4">
-<section class="{{ 'col-lg-6' if banque else 'col-lg-8' }}">
+<section class="col-12 col-lg-6">
 <form action="{{ url_for('finance.cloturer') }}" method="post" data-sans-ajax class="card card-body h-100">
-<div class="small text-muted">Espèces attendues · mouvement n° {{ numero }}</div>
-<h3 class="my-2">{{ '%.2f'|format(attendu) }} $</h3>
-<input type="hidden" name="numero" value="{{ numero }}">
-<label class="form-label">Espèces comptées ($)
-<input required type="number" min="0" step="0.01" name="compte" class="form-control" id="compte" placeholder="0,00"></label>
-<output class="fw-semibold mb-2" id="ecart" aria-live="polite"></output>
-<label class="form-label">Motif de l’écart
-<input type="text" name="motif" id="motif" maxlength="200" class="form-control" placeholder="Obligatoire en cas d’écart"></label>
-<p class="text-muted small">La clôture conserve le comptage sans modifier le solde. Les mouvements suivants ouvrent une nouvelle période.</p>
-<button class="btn btn-primary mt-auto" {% if historique and historique[0].derniere_ecriture == numero %}disabled{% endif %}>
-{% if historique and historique[0].derniere_ecriture == numero %}Caisse déjà clôturée{% else %}Enregistrer la clôture{% endif %}</button>
-</form></section>
-{% if banque %}
-<section class="col-lg-6">
-<form action="{{ url_for('finance.virer') }}" method="post" data-sans-ajax class="card card-body h-100">
-<div class="small text-muted">Solde bancaire</div>
-<h3 class="my-2">{{ '%.2f'|format(banque[0]) }} $</h3>
-<input type="hidden" name="numero" value="{{ numero }}">
-<input type="hidden" name="banque" value="{{ banque[1] }}">
-<label class="form-label">Virement interne
-<select name="sens" class="form-select"><option value="vers_banque">Caisse → Banque</option><option value="vers_caisse">Banque → Caisse</option></select></label>
-<label class="form-label">Montant ($)
-<input type="number" min="0.01" step="0.01" name="montant" class="form-control" required placeholder="0,00"></label>
-<p class="small text-muted">Enregistrez un transfert déjà effectué. Cette opération met à jour les deux journaux sans envoyer d’argent.</p>
-<button class="btn btn-outline-primary mt-auto">Enregistrer le virement</button>
-</form></section>
+    {{ identite() }}
+    <h2 class="h5">Clôturer la caisse</h2>
+    <small>Espèces attendues</small><b class="fs-3 mb-2">{{ "%.2f"|format(attendu) }} $</b>
+    <label>Montant compté ($)<input class="form-control" type="number" name="compte" required min="0" step="0.01" id="compte"></label>
+    <output class="my-2" id="ecart" aria-live="polite"></output>
+    <label>Motif en cas d’écart<input maxlength="200" class="form-control" name="motif" id="motif"></label>
+    <p class="small text-muted mt-2">La clôture conserve le solde. Pour remettre les espèces, effectuez un transfert séparé.</p>
+    <button class="btn btn-primary mt-auto" {{ 'disabled' if (vendeur and not numero) or (historique and historique[0].derniere_ecriture==numero) }}>Enregistrer le comptage</button>
+</form>
+</section>
+{% if vendeur or banque %}
+<section class="col-12 col-lg-6">
+<form action="{{ url_for('finance.virer') }}" method="post" data-sans-ajax class="card card-body h-100" id="transfert">
+    {{ identite() }}
+    <h2 class="h5">{{ 'Remise et fonds de caisse' if vendeur else 'Virement bancaire' }}</h2>
+    {% if principale %}
+    <input type="hidden" name="principale" value="{{ principale[1] }}">
+    <small>Caisse principale disponible</small><b class="fs-3 mb-2">{{ "%.2f"|format(principale[0]) }} $</b>
+    {% elif banque %}
+    <input type="hidden" name="banque" value="{{ banque[1] }}">
+    <small>{{ 'Banque centrale' if current_user.is_admin() else 'Contribution bancaire de la boutique' }}</small>
+    <b class="fs-3 mb-2">{{ "%.2f"|format(banque[0]) }} $</b>
+    {% endif %}
+    <label>Transfert
+        <select class="form-select" name="sens">
+            {% if vendeur %}
+            <option value="remise">{{ nom }} → Caisse principale</option>
+            {% if principale %}<option value="avance">Caisse principale → {{ nom }}</option>{% endif %}
+            {% else %}
+            <option value="vers_banque">Caisse principale → Banque centrale</option>
+            {% if current_user.is_admin() %}<option value="vers_caisse">Banque centrale → Caisse principale</option>{% endif %}
+            {% endif %}
+        </select>
+    </label>
+    <label class="mt-3">Montant ($)<input class="form-control" type="number" required min="0.01" step="0.01" name="montant"></label>
+    <p class="small text-muted mt-2">Confirmez uniquement quand l’argent a été remis. Les deux comptes seront mis à jour ensemble.</p>
+    <button class="btn btn-success mt-auto">Confirmer le transfert</button>
+</form>
+</section>
 {% endif %}
 </div>
-<div class="card">
-<h5 class="card-header">50 dernières clôtures</h5>
-<div class="table-responsive"><table class="table mb-0">
-<thead><tr><th>Date</th><th>Opérateur</th><th>Dernier mouvement</th><th>Attendu</th><th>Compté</th><th>Écart</th><th>Motif</th></tr></thead>
-<tbody>{% for c in historique %}
-<tr><td>{{ c.date.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ c.operateur }}</td><td>{{ c.derniere_ecriture }}</td>
-<td>{{ c.attendu }}</td><td>{{ c.compte }}</td><td class="{{ 'text-danger' if c.compte != c.attendu else 'text-success' }}">{{ c.compte-c.attendu }}</td><td>{{ c.motif }}</td></tr>
-{% else %}<tr><td colspan="7">Aucune clôture enregistrée.</td></tr>{% endfor %}</tbody>
-</table></div></div>
+<div class="card p-3">
+<h2 class="h6">25 derniers comptages</h2>
+<div class="table-responsive"><table class="table table-sm align-middle">
+<thead><tr><th>Date</th><th>Attendu</th><th>Compté</th><th>Écart</th><th>Opérateur</th><th>Motif</th></tr></thead>
+<tbody>
+{% for c in historique %}
+<tr><td>{{ c.date.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ c.attendu }} $</td><td>{{ c.compte }} $</td>
+<td class="{{ 'text-danger' if c.attendu!=c.compte else 'text-success' }}">{{ c.compte-c.attendu }} $</td><td>{{ c.operateur }}</td><td>{{ c.motif or '—' }}</td></tr>
+{% else %}<tr><td colspan="6">Aucune clôture pour cette caisse.</td></tr>{% endfor %}
+</tbody></table></div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
-document.getElementById('compte').addEventListener('input', e => {
-    const ecart = Math.round(e.target.valueAsNumber * 100) - {{ (attendu*100)|int }};
-    document.getElementById('ecart').textContent = Number.isFinite(ecart) ? 'Écart ' + (ecart/100).toFixed(2) + ' $' : '';
-    document.getElementById('motif').required = !!ecart;
+const comptage=document.getElementById('compte');
+comptage.oninput=()=>{
+    const diff=Math.round(comptage.valueAsNumber*100)-{{ (attendu*100)|int }};
+    document.getElementById('ecart').textContent=Number.isFinite(diff)?'Écart de '+(diff/100).toFixed(2)+' $':'';
+    document.getElementById('motif').required=Number.isFinite(diff)&&diff!==0;
+};
+document.getElementById('transfert')?.addEventListener('submit',e=>{
+    const form=e.currentTarget;
+    if(!confirm(form.elements.sens.selectedOptions[0].text+' · '+form.elements.montant.value+' $ ?')) e.preventDefault();
 });
 </script>
 {% endblock %}

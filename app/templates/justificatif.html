@@ -1,0 +1,15 @@
+{% extends 'partials/ticket_80mm.html' %}
+{% block titre %}Justificatif {{ compte }} #{{ e.id }}{% endblock %}
+{% block entete %}Justificatif {{ compte }} #{{ e.id }}{% endblock %}
+{% block contenu_ticket %}
+{{ ligne('DATE',e.date_transaction.strftime('%d/%m/%Y %H:%M')) }}
+{{ ligne('COMPTE',nom) }}
+{% if e.operateur %}{{ ligne('OPÉRATEUR',e.operateur) }}{% endif %}
+{% if e.facture_id %}{{ ligne('FACTURE','#' ~ e.facture_id) }}{% endif %}
+{% if e.reference %}{{ ligne('TRANSFERT',e.reference[:12]) }}{% endif %}
+<section class="framed-section">
+{{ ligne({'entree':'ENTRÉE','sortie':'SORTIE','depot':'DÉPÔT','retrait':'RETRAIT'}[e.type_transaction],prix(e.montant) ~ ' $','total-line') }}
+{{ e.description or 'Sans libellé' }}
+</section>
+<footer><strong>Signature</strong><div style="height:15mm;border-bottom:1px solid"></div></footer>
+{% endblock %}

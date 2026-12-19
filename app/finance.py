@@ -1,10 +1,11 @@
 """Clôtures de caisse et rapports de gestion."""
 from datetime import date, datetime, timedelta
-from uuid import uuid4
+from . import tresorerie as treso
+from .tresorerie import solde
 from flask import Blueprint, abort, g, flash, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
-from .models import db, Caisse, CompteBancaire, ClotureCaisse
+from .models import db, Caisse, CompteBancaire, ClotureCaisse, User
 from .routes import permission_required, montant_decimal
 from .rapports import construire, exporter_excel, exporter_pdf
 
@@ -17,76 +18,91 @@ def confidentiel(reponse):
     return reponse
 
 
-def solde(modele):
-    ecritures = modele.query.order_by(modele.id).all()
-    total = sum(e.montant if e.type_transaction in ("entree", "depot") else -e.montant
-                for e in ecritures)
-    return total, ecritures[-1].id if ecritures else 0
-
-
 @finance.get("/caisse")
 @login_required
-@permission_required("gestion_caise")
 def caisse():
-    attendu, numero = solde(Caisse)
-    banque = solde(CompteBancaire) if current_user.has_permission("gestion_banque") else None
-    historique = ClotureCaisse.query.order_by(ClotureCaisse.id.desc()).limit(50).all()
-    return render_template("cloture.html", attendu=attendu, numero=numero,
-                           banque=banque, historique=historique)
+    vendeur = treso.titulaire(request.args)
+    gestion = current_user.has_permission("gestion_caise")
+    attendu, numero = solde(Caisse, vendeur)
+    banque = principale = None
+    if vendeur:
+        if gestion:
+            principale = solde(Caisse)
+        compte = db.session.get(User, vendeur)
+        nom = compte.firstname or compte.email
+    else:
+        nom = "Caisse principale"
+        if current_user.has_permission("gestion_banque"):
+            banque = solde(CompteBancaire, centrale=current_user.is_admin())
+    historique = ClotureCaisse.query.filter_by(vendeur_id=vendeur).order_by(
+        ClotureCaisse.id.desc()).limit(25).all()
+    return render_template("cloture.html", attendu=attendu, numero=numero, nom=nom,
+                           vendeur=vendeur, principale=principale, banque=banque, historique=historique)
 
 
 @finance.post("/cloturer")
 @login_required
-@permission_required("gestion_caise")
 def cloturer():
+    vendeur = treso.titulaire(request.form)
     try:
-        attendu, numero = solde(Caisse)
+        treso.verrouiller()
+        attendu, numero = solde(Caisse, vendeur)
         if numero != request.form.get("numero", type=int):
             raise ValueError("La caisse a changé. Recomptez avant de valider.")
+        if vendeur and not numero:
+            raise ValueError("Aucune écriture à clôturer.")
         compte = montant_decimal(request.form.get("compte"))
         motif = request.form.get("motif", "").strip()
         if attendu != compte and not motif:
             raise ValueError("Expliquez l’écart avant de clôturer.")
         if len(motif) > 200:
             raise ValueError("Motif trop long.")
-        db.session.add(ClotureCaisse(derniere_ecriture=numero, attendu=attendu,
+        db.session.add(ClotureCaisse(vendeur_id=vendeur, derniere_ecriture=numero, attendu=attendu,
                         compte=compte, motif=motif, operateur=current_user.email))
         db.session.commit()
-        flash("Clôture enregistrée.", "success")
+        flash("Clôture enregistrée. Le comptage ne déplace pas les fonds.", "success")
     except (ValueError, IntegrityError) as exc:
         db.session.rollback()
         flash(str(exc) if isinstance(exc, ValueError) else "Caisse déjà clôturée depuis le dernier mouvement.", "danger")
-    return redirect(url_for("finance.caisse"), 303)
+    return redirect(url_for("finance.caisse",vendeur=vendeur or 0), 303)
 
 
 @finance.post("/virer")
 @login_required
-@permission_required("gestion_caise")
-@permission_required("gestion_banque")
 def virer():
+    vendeur = treso.titulaire(request.form)
     try:
-        sens = request.form.get("sens")
-        montant = montant_decimal(request.form.get("montant"))
-        if sens not in ("vers_banque", "vers_caisse") or montant <= 0:
-            raise ValueError("Indiquez le sens et un montant positif.")
-        vers_banque = sens == "vers_banque"
-        cash, n = solde(Caisse)
-        banque, b = solde(CompteBancaire)
-        if (n, b) != (request.form.get("numero", type=int), request.form.get("banque", type=int)):
-            raise ValueError("Solde modifié. Vérifiez le montant avant de poursuivre.")
-        if montant > (cash if vers_banque else banque):
-            raise ValueError("Solde insuffisant sur le compte de départ.")
-        trajet = "Caisse vers banque" if vers_banque else "Banque vers caisse"
-        details = dict(montant=montant, date_transaction=datetime.now(),
-                       description=f"{trajet} · {uuid4().hex[:12]} · {current_user.email}")
-        db.session.add_all([Caisse(type_transaction="sortie" if vers_banque else "entree", **details),
-                            CompteBancaire(type_transaction="depot" if vers_banque else "retrait", **details)])
+        ref = treso.transfert(request.form.get("sens"), montant_decimal(request.form.get("montant")),
+            vendeur, request.form.get("numero",type=int), request.form.get("banque",type=int),
+            request.form.get("principale",type=int))
         db.session.commit()
-        flash("Virement enregistré dans les deux comptes.", "success")
+        flash("Transfert enregistré dans les deux comptes · " + ref[:12], "success")
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
-    return redirect(url_for("finance.caisse"), 303)
+    return redirect(url_for("finance.caisse", vendeur=vendeur or 0), 303)
+
+
+@finance.get("/justificatif/<compte>/<int:id>")
+@login_required
+def justificatif(compte, id):
+    if compte == "banque":
+        if not current_user.has_permission("gestion_banque"):
+            abort(403)
+        modele = CompteBancaire
+    elif compte == "caisse":
+        treso.acces_caisse()
+        modele = Caisse
+    else:
+        abort(404)
+    e = modele.query.filter_by(id=id).first_or_404()
+    if compte == "caisse" and not current_user.has_permission("gestion_caise") and e.vendeur_id != current_user.id:
+        abort(403)
+    nom = "Banque centrale" if compte == "banque" else "Caisse principale"
+    if compte == "caisse" and e.vendeur_id:
+        user = db.session.get(User, e.vendeur_id)
+        nom = "Caisse de " + (user.firstname or user.email)
+    return render_template("justificatif.html", e=e, nom=nom, compte=compte, facture=None)
 
 
 @finance.get("/rapports")

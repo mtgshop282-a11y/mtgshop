@@ -108,16 +108,27 @@ def construire(avant, debut, stop, utilisateur):
                          else_=-modele.montant)
         ouverture = db.session.query(func.sum(variation)).filter(modele.date_transaction < limite).scalar() or 0
         entrees = sorties = clients = 0
+        compte = (case((modele.vendeur_id.is_(None), "Principale"),
+                       else_="Vendeur #" + db.cast(modele.vendeur_id, db.String))
+                  if modele is Caisse else db.literal("Banque"))
         mouvements = db.session.query(modele.date_transaction, modele.facture_id,
+            compte.label("compte"), modele.reference, modele.operateur,
             modele.description, variation.label('variation')).filter(
             modele.date_transaction >= limite, modele.date_transaction < datetime.combine(stop,time.min))
         for m in mouvements:
             signe = m.variation
-            entrees += max(0,signe)
-            sorties += max(0,-signe)
+            # Une remise ou une avance change de détenteur sans changer les espèces de la boutique.
+            if not (modele is Caisse and (m.reference or "").startswith("C")):
+                entrees += max(0,signe)
+                sorties += max(0,-signe)
             if m.facture_id:
                 clients += signe
-            journal.append((m.date_transaction, nom, m.facture_id or "—", m.description or "", signe))
+            libelle = m.description or ""
+            if m.reference:
+                libelle += " · " + m.reference[:12]
+            if m.operateur:
+                libelle += " · " + m.operateur
+            journal.append((m.date_transaction, m.compte, m.facture_id or "—", libelle, signe))
         flux.append((nom, ouverture, entrees, sorties, ouverture+entrees-sorties, clients))
     if flux:
         sections.insert(1, ("Trésorerie", ("Compte","Ouverture","Entrées","Sorties","Solde final","Net factures"), flux))
@@ -126,8 +137,8 @@ def construire(avant, debut, stop, utilisateur):
     if utilisateur.has_permission("gestion_caise"):
         controles = ClotureCaisse.query.filter(ClotureCaisse.date >= datetime.combine(debut,time.min),
             ClotureCaisse.date < datetime.combine(stop,time.min)).order_by(ClotureCaisse.date)
-        sections.append(("Clôtures", ("Date","Attendu","Compté","Écart","Opérateur","Motif"),
-                         [(c.date,c.attendu,c.compte,c.compte-c.attendu,c.operateur,c.motif) for c in controles]))
+        sections.append(("Clôtures", ("Date","Attendu","Compté","Écart","Opérateur","Motif","Caisse"),
+                         [(c.date,c.attendu,c.compte,c.compte-c.attendu,c.operateur,c.motif, f"Vendeur #{c.vendeur_id}" if c.vendeur_id else "Principale") for c in controles]))
     # Afficher le détail quotidien sur un mois et regrouper les plages longues.
     tendance = defaultdict(lambda: [0, 0])
     for jour, (ca, cout, dep) in jours.items():

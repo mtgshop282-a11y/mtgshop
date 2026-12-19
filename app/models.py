@@ -253,6 +253,11 @@ class TransactionDepot(Locale, db.Model):
 
 class Caisse(Locale, db.Model):
     __tablename__ = 'caisse'
+    vendeur_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    operateur = db.Column(db.String(100))
+    reference = db.Column(db.String(32))
+    __table_args__ = (db.Index("ix_journal_caisse", "boutique_id", "vendeur_id", "date_transaction", "id"),
+                      db.Index("ix_facture_caisse", "boutique_id", "facture_id"))
     id = db.Column(db.Integer, primary_key=True)
     type_transaction = db.Column(db.String(10), nullable=False)
     montant = db.Column(db.Numeric(16, 2), nullable=False)
@@ -266,6 +271,10 @@ class Caisse(Locale, db.Model):
 
 class CompteBancaire(Locale, db.Model):
     __tablename__ = 'compte_bancaire'
+    operateur = db.Column(db.String(100))
+    reference = db.Column(db.String(32))
+    __table_args__ = (db.Index("ix_journal_compte_bancaire", "boutique_id", "date_transaction", "id"),
+                      db.Index("ix_facture_compte_bancaire", "boutique_id", "facture_id"))
     id = db.Column(db.Integer, primary_key=True)
     type_transaction = db.Column(db.String(10), nullable=False)
     montant = db.Column(db.Numeric(16, 2), nullable=False)
@@ -350,6 +359,7 @@ class LigneBonDepot(Locale, db.Model):
 
 class ClotureCaisse(Locale, db.Model):
     __tablename__ = 'clotures_caisse'
+    vendeur_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     id = db.Column(db.Integer, primary_key=True)
     date = db.Column(db.DateTime, default=datetime.now, nullable=False)
     derniere_ecriture = db.Column(db.Integer, nullable=False)

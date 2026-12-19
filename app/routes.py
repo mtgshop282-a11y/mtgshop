@@ -1,4 +1,4 @@
-from flask import g, Blueprint, render_template, request, redirect, url_for, flash, make_response, current_app, jsonify, send_file, send_from_directory, session
+from flask import abort, g, Blueprint, render_template, request, redirect, url_for, flash, make_response, current_app, jsonify, send_file, send_from_directory, session
 import os, shutil, zipfile, io, sqlite3, tempfile, logging
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -16,7 +16,7 @@ from functools import wraps
 from sqlalchemy import func, or_
 from .models import db, Produits, Factures, Ventes, Benefices, Panier, TransactionsProduit, Depenses, TransactionDepot, Caisse, CompteBancaire, User, bcrypt, ProduitsEnRoute, Paiements, LivraisonDepot, Clients
 
-from . import stocks, listes
+from . import stocks, listes, tresorerie as treso
 from sqlalchemy.orm import joinedload, contains_eager
 
 # Création du Blueprint
@@ -87,22 +87,32 @@ def _ecrire_tresorerie(mode, sens, montant, description, facture_id):
         return
     mode = (mode or 'cash').lower()
     if mode in MODES_CAISSE:
-        db.session.add(Caisse(type_transaction='entree' if sens == 'entree' else 'sortie',
-                              montant=montant, description=description,
-                              date_transaction=datetime.now(), facture_id=facture_id))
+        if sens == "sortie" and facture_id:
+            treso.rembourser(montant, description, facture_id)
+            return
+        if sens == "sortie":
+            treso.verrouiller()
+            if montant > treso.solde(Caisse)[0]:
+                raise ValueError("Caisse principale insuffisante pour cette dépense.")
+        treso.mouvement(Caisse, sens, montant, description[:200],
+                        current_user.id if facture_id else None, facture_id)
     elif mode in MODES_BANQUE:
-        db.session.add(CompteBancaire(type_transaction='depot' if sens == 'entree' else 'retrait',
-                                      montant=montant, description=description,
-                                      date_transaction=datetime.now(), facture_id=facture_id))
+        if not facture_id and not current_user.is_admin():
+            raise ValueError("La banque centrale est gérée par l’administrateur réseau.")
+        if sens == "sortie":
+            treso.verrouiller(banque=True)
+            # Les remboursements ne peuvent annuler que les entrées de la facture.
+            if montant > treso.disponible_banque():
+                raise ValueError("Solde bancaire insuffisant.")
+        treso.mouvement(CompteBancaire, "depot" if sens == "entree" else "retrait",
+                        montant, description[:200], facture=facture_id)
 
 
 def _soldes_tresorerie_facture(facture_id):
-    """Montants nets (reçus - rendus) enregistrés automatiquement pour une facture."""
-    caisse = sum(c.montant if c.type_transaction == 'entree' else -c.montant
-                 for c in Caisse.query.filter_by(facture_id=facture_id).all())
-    banque = sum(b.montant if b.type_transaction == 'depot' else -b.montant
-                 for b in CompteBancaire.query.filter_by(facture_id=facture_id).all())
-    return round(caisse, 2), round(banque, 2)
+    def net(modele):
+        return db.session.query(func.coalesce(func.sum(treso.variation(modele)), 0)).filter(
+            modele.facture_id == facture_id, modele.boutique_id == g.site_id).scalar_subquery()
+    return db.session.query(net(Caisse), net(CompteBancaire)).one()
 
 
 def peut_voir_couts(user):
@@ -1276,6 +1286,8 @@ def annuler_facture(facture_id):
         # Rendre au client ce qui avait été encaissé automatiquement pour cette facture
         # (les factures antérieures à la liaison avec la caisse n'ont rien à inverser)
         net_caisse, net_banque = _soldes_tresorerie_facture(facture_id)
+        if net_banque > 0:
+            treso.verrouiller(banque=True)
         _ecrire_tresorerie('cash', 'sortie', net_caisse, f"Remboursement annulation facture #{facture_id}", facture_id)
         _ecrire_tresorerie('virement', 'sortie', net_banque, f"Remboursement annulation facture #{facture_id}", facture_id)
 
@@ -1459,7 +1471,10 @@ def modifier_facture():
                 if ecart > 0:
                     _ecrire_tresorerie('cash', 'entree', ecart, f"Complément après modification facture #{facture_id}", facture_id)
                 elif ecart < 0:
-                    _ecrire_tresorerie('cash', 'sortie', min(-ecart, net_caisse), f"Remboursement après modification facture #{facture_id}", facture_id)
+                    if -ecart > net_caisse:
+                        db.session.rollback()
+                        return jsonify(success=False, message="Ce remboursement implique un virement bancaire."), 409
+                    _ecrire_tresorerie('cash', 'sortie', -ecart, f"Remboursement après modification facture #{facture_id}", facture_id)
 
             # 5. Mettre à jour la facture
             facture.nom_client = nom_client
@@ -2265,71 +2280,51 @@ def stock_global():
 
 # ==================== ROUTES DE CAISSE ====================
 
+def _journal(bancaire):
+    if request.method == "POST":
+        if not bancaire and (not current_user.has_permission("gestion_caise")
+                             or request.args.get("vendeur", "0") != "0"):
+            abort(403)
+        try:
+            typ = request.form.get("type_transaction")
+            montant = montant_decimal(request.form.get("montant"))
+            modele = CompteBancaire if bancaire else Caisse
+            if typ not in (("depot", "retrait") if bancaire else ("entree", "sortie")):
+                raise ValueError("Mouvement invalide.")
+            if bancaire and typ == "retrait" and not current_user.is_admin():
+                abort(403)
+            treso.verrouiller(bancaire)
+            disponible, version = treso.solde(modele, centrale=bancaire and current_user.is_admin())
+            if request.form.get("numero",type=int) != version:
+                raise ValueError("Le journal a changé. Vérifiez le solde avant de valider.")
+            if typ in ("sortie", "retrait") and montant > disponible:
+                raise ValueError("Solde insuffisant.")
+            treso.mouvement(modele,typ,montant,request.form.get("description", ""))
+            db.session.commit()
+            flash("Mouvement enregistré.", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+        return redirect(url_for(request.endpoint), 303)
+    template = "gestion_compte_bancaire.html" if bancaire else "gestion_caisse.html"
+    page = make_response(render_template(template, **treso.journal(bancaire)))
+    page.headers["Cache-Control"] = "private, no-store"
+    return page
+
+
 @bp.route('/gestion_caisse', methods=['GET', 'POST'])
 @login_required
-@permission_required('gestion_caise')
 def gestion_caisse():
-    if request.method == 'POST':
-        try:
-            type_transaction = request.form['type_transaction']
-            montant = montant_decimal(request.form['montant'])
-            description = request.form.get('description', '')
+    treso.acces_caisse()
+    return _journal(False)
 
-            if type_transaction not in ('entree', 'sortie') or montant <= 0:
-                raise ValueError("Type de transaction invalide ou montant non positif.")
-
-            nouvelle_transaction = Caisse(
-                type_transaction=type_transaction,
-                montant=montant,
-                description=description,
-                date_transaction=datetime.now()
-            )
-            db.session.add(nouvelle_transaction)
-            db.session.commit()
-            flash("Transaction ajoutée avec succès!", "success")
-        except Exception as e:
-            db.session.rollback()
-            flash(f"Erreur lors de l'ajout de la transaction: {e}", "danger")
-        return redirect(url_for('routes.gestion_caisse'))
-
-    transactions = Caisse.query.order_by(Caisse.date_transaction.desc()).all()
-    solde = sum(t.montant if t.type_transaction == 'entree' else -t.montant for t in transactions)
-
-    return render_template('gestion_caisse.html', transactions=transactions, solde=solde)
-
-# ==================== ROUTES DE BANQUE ====================
 
 @bp.route('/gestion_compte_bancaire', methods=['GET', 'POST'])
 @login_required
 @permission_required('gestion_banque')
 def gestion_compte_bancaire():
-    if request.method == 'POST':
-        try:
-            type_transaction = request.form['type_transaction']
-            montant = montant_decimal(request.form['montant'])
-            description = request.form.get('description', '')
+    return _journal(True)
 
-            if type_transaction not in ('depot', 'retrait') or montant <= 0:
-                raise ValueError("Type de transaction invalide ou montant non positif.")
-
-            nouvelle_transaction = CompteBancaire(
-                type_transaction=type_transaction,
-                montant=montant,
-                description=description,
-                date_transaction=datetime.now()
-            )
-            db.session.add(nouvelle_transaction)
-            db.session.commit()
-            flash("Transaction bancaire ajoutée avec succès!", "success")
-        except Exception as e:
-            db.session.rollback()
-            flash(f"Erreur lors de l'ajout de la transaction bancaire: {e}", "danger")
-        return redirect(url_for('routes.gestion_compte_bancaire'))
-
-    transactions = CompteBancaire.query.order_by(CompteBancaire.date_transaction.desc()).all()
-    solde = sum(t.montant if t.type_transaction == 'depot' else -t.montant for t in transactions)
-
-    return render_template('gestion_compte_bancaire.html', transactions=transactions, solde=solde)
 
 # ==================== ROUTES D'UTILISATEURS ====================
 
@@ -2464,6 +2459,9 @@ def gestion_utilisateurs():
                 if user.is_admin() and User.query.filter_by(role='admin').count() <= 1:
                     raise ValueError("Impossible de supprimer le dernier administrateur.")
 
+                if db.session.connection().execute(db.select(Caisse.__table__.c.id).where(
+                        Caisse.__table__.c.vendeur_id == user.id).limit(1)).first():
+                    raise ValueError("Ce compte possède un historique de caisse.")
                 if Operation.query.filter_by(utilisateur_id=user.id).first() or db.session.connection().execute(
                         db.select(Factures.__table__.c.id).where(Factures.__table__.c.vendeur_id==user.id).limit(1)).first():
                     raise ValueError("Cet utilisateur possède un historique de ventes.")

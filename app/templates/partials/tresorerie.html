@@ -1,236 +1,130 @@
-{#
-  Page de trésorerie partagée par la caisse et le compte bancaire.
-  Variables attendues (définies par la page qui inclut ce fichier) :
-    t_titre, t_icone, t_action, t_libelle_solde,
-    t_type_entree, t_label_entree, t_type_sortie, t_label_sortie, t_titre_impression
-  et, depuis la route : transactions, solde.
-#}
-{% set total_entrees = transactions|selectattr('type_transaction', 'equalto', t_type_entree)|sum(attribute='montant') %}
-{% set total_sorties = transactions|rejectattr('type_transaction', 'equalto', t_type_entree)|sum(attribute='montant') %}
-
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-    {% if current_user.has_permission('gestion_caise') %}
-    <a class="btn btn-outline-primary order-last" href="/finance/caisse">Clôture et virements</a>
-    {% endif %}
-    <h2 class="mb-0"><i class="fas {{ t_icone }}"></i> {{ t_titre }}</h2>
-</div>
-
-{% with messages = get_flashed_messages(with_categories=true) %}
-    {% if messages %}
-    <div class="flash-stack">
-        {% for category, message in messages %}
-            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-                {{ message }}
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer"></button>
-            </div>
-        {% endfor %}
+{% extends 'layout.html' %}
+{% block title %}{{ nom_compte }} - MKM Shop{% endblock %}
+{% macro dollars(v) %}{{ "{:,.2f}".format(v).replace(","," ").replace(".",",") }} $ {% endmacro %}
+{% block content %}
+<style>
+#tresor .solde-card{background:#123b4a;color:white;border:0}
+#tresor .mouvement{display:grid;grid-template-columns:112px minmax(0,1fr) auto 38px;align-items:center;gap:12px;padding:14px;border-bottom:1px solid var(--bs-border-color)}
+#tresor .barre{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+#tresor b{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#tresor .mouvement b{max-width:42vw}
+@media(max-width:720px){
+ #tresor .mouvement{grid-template-columns:minmax(0,1fr) auto 36px;gap:7px}
+ #tresor .date{grid-column:1/-1}
+}
+@media print {
+ aside,.topbar,.no-print,.app-footer,nav,button{display:none!important}
+ #tresor .mouvement{break-inside:avoid}
+ #tresor .solde-card{color:black;background:white}
+}
+</style>
+<div id="tresor">
+{% for niveau,message in get_flashed_messages(with_categories=true) %}
+<div class="alert alert-{{ niveau }}" role="status">{{ message }}</div>
+{% endfor %}
+<div class="barre mb-3">
+    <div>
+        <div class="small text-muted">{{ 'Toutes les boutiques' if centrale else g.site.nom }} · Trésorerie</div>
+        <h1 class="h4 fw-bold mb-0">{{ nom_compte }}</h1>
     </div>
-    {% endif %}
-{% endwith %}
-
-<!-- Indicateurs -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-md-4">
-        <div class="card kpi {{ 'kpi-6' if solde < 0 else 'kpi-1' }} h-100">
-            <div class="card-body">
-                <i class="fas fa-wallet"></i>
-                <small>{{ t_libelle_solde }}</small>
-                <div class="kpi-value">{{ "%.2f"|format(solde) }} $</div>
-                <div class="small mt-1">{{ transactions|length }} opération{{ 's' if transactions|length > 1 }}</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4">
-        <div class="card kpi kpi-4 h-100">
-            <div class="card-body">
-                <i class="fas fa-arrow-down"></i>
-                <small>Total {{ t_label_entree|lower }}s</small>
-                <div class="kpi-value text-success">+{{ "%.2f"|format(total_entrees) }} $</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4">
-        <div class="card kpi kpi-6 h-100">
-            <div class="card-body">
-                <i class="fas fa-arrow-up"></i>
-                <small>Total {{ t_label_sortie|lower }}s</small>
-                <div class="kpi-value text-danger">−{{ "%.2f"|format(total_sorties) }} $</div>
-            </div>
-        </div>
+    <div class="d-flex gap-2 flex-wrap no-print">
+        {% if not bancaire %}
+        <a class="btn btn-primary" href="{{ url_for('finance.caisse',vendeur=vendeur or 0) }}">
+            <i class="fas fa-scale-balanced me-1"></i> {{ 'Clôture et remise' if vendeur else 'Clôture et virements' }}
+        </a>
+        {% if current_user.has_permission('gestion_banque') %}
+        <a class="btn btn-outline-secondary" href="{{ url_for('routes.gestion_compte_bancaire') }}">Banque</a>
+        {% endif %}
+        {% elif gestion %}
+        <a class="btn btn-primary" href="{{ url_for('finance.caisse') }}">Virement · {{ g.site.nom }}</a>
+        <a class="btn btn-outline-secondary" href="{{ url_for('routes.gestion_caisse') }}">Caisses</a>
+        {% endif %}
     </div>
 </div>
-
-<div class="row g-4">
-    <!-- Formulaire -->
-    <div class="col-12 col-lg-4">
-        <div class="card" style="position: sticky; top: 80px;">
-            <div class="card-header">
-                <h5><i class="fas fa-plus-circle me-2"></i>Nouvelle opération</h5>
-            </div>
-            <div class="card-body">
-                <form action="{{ t_action }}" method="POST" id="transactionForm">
-                    <label class="form-label">Type d'opération</label>
-                    <div class="btn-group w-100 mb-3" role="group" aria-label="Type d'opération">
-                        <input type="radio" class="btn-check" name="type_transaction" id="type_entree" value="{{ t_type_entree }}" checked>
-                        <label class="btn btn-outline-success" for="type_entree"><i class="fas fa-arrow-down me-1"></i> {{ t_label_entree }}</label>
-                        <input type="radio" class="btn-check" name="type_transaction" id="type_sortie" value="{{ t_type_sortie }}">
-                        <label class="btn btn-outline-danger" for="type_sortie"><i class="fas fa-arrow-up me-1"></i> {{ t_label_sortie }}</label>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="montant" class="form-label">Montant</label>
-                        <div class="input-group">
-                            <input type="number" class="form-control" id="montant" name="montant" min="0.01" step="0.01" placeholder="0.00" required>
-                            <span class="input-group-text">$</span>
-                        </div>
-                    </div>
-
-                    <div class="mb-4">
-                        <label for="description" class="form-label">Description</label>
-                        <textarea class="form-control" id="description" name="description" rows="3" placeholder="Ex. : versement de la recette du jour"></textarea>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100">
-                        <i class="fas fa-check me-1"></i> Enregistrer l'opération
-                    </button>
-                </form>
-            </div>
-        </div>
+{% if gestion and not bancaire %}
+<div class="card card-body mb-3 no-print">
+    <div class="d-flex align-items-center flex-wrap gap-2">
+        <a href="{{ url_for('routes.gestion_caisse') }}" class="btn btn-sm {{ 'btn-primary' if not vendeur else 'btn-outline-secondary' }}">Principale</a>
+        <a href="{{ url_for('routes.gestion_caisse',vendeur=current_user.id) }}" class="btn btn-sm {{ 'btn-primary' if vendeur==current_user.id else 'btn-outline-secondary' }}">Ma caisse</a>
+        <form method="get" class="d-flex gap-2 flex-grow-1">
+            <select name="vendeur" aria-label="Choisir une caisse" class="form-select form-select-sm" required>
+                <option value="">Caisses individuelles</option>
+                {% for ident,(nom,solde_v) in comptes.items() %}
+                <option value="{{ ident }}" {{ 'selected' if vendeur==ident }}>#{{ ident }} · {{ nom }} — {{ dollars(solde_v) }}</option>
+                {% endfor %}
+            </select>
+            <button class="btn btn-sm btn-outline-primary">Ouvrir</button>
+        </form>
     </div>
-
-    <!-- Historique -->
-    <div class="col-12 col-lg-8">
-        <div class="card">
-            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <h5><i class="fas fa-list me-2"></i>Historique <span class="badge bg-secondary ms-1" id="compteurLignes">{{ transactions|length }}</span></h5>
-                <div class="d-flex gap-2">
-                    <button type="button" id="resetFilters" class="btn btn-sm btn-outline-secondary"><i class="fas fa-rotate-left me-1"></i> Réinitialiser</button>
-                    <button type="button" id="printButton" class="btn btn-sm btn-outline-secondary"><i class="fas fa-print me-1"></i> Imprimer</button>
-                </div>
-            </div>
-            <div class="card-body border-bottom">
-                <div class="row g-2">
-                    <div class="col-12 col-md-4">
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text"><i class="fas fa-search"></i></span>
-                            <input type="text" id="searchTransaction" class="form-control" placeholder="Rechercher...">
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <input type="date" id="filterDateStart" class="form-control form-control-sm" aria-label="Date de début">
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <input type="date" id="filterDateEnd" class="form-control form-control-sm" aria-label="Date de fin">
-                    </div>
-                    <div class="col-12 col-md-2">
-                        <select id="filterType" class="form-select form-select-sm" aria-label="Type">
-                            <option value="">Tous</option>
-                            <option value="{{ t_type_entree }}">{{ t_label_entree }}s</option>
-                            <option value="{{ t_type_sortie }}">{{ t_label_sortie }}s</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-hover">
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th>Type</th>
-                            <th>Description</th>
-                            <th class="text-end">Montant</th>
-                        </tr>
-                    </thead>
-                    <tbody id="transactionTableBody">
-                        {% for transaction in transactions %}
-                        {% set est_entree = transaction.type_transaction == t_type_entree %}
-                        <tr data-type="{{ transaction.type_transaction }}" data-date="{{ transaction.date_transaction.strftime('%Y-%m-%d') }}">
-                            <td class="text-nowrap">
-                                {{ transaction.date_transaction.strftime('%d/%m/%Y') }}
-                                <span class="text-muted small ms-1">{{ transaction.date_transaction.strftime('%H:%M') }}</span>
-                            </td>
-                            <td>
-                                {% if est_entree %}
-                                    <span class="badge bg-success"><i class="fas fa-arrow-down me-1"></i>{{ t_label_entree }}</span>
-                                {% else %}
-                                    <span class="badge bg-danger"><i class="fas fa-arrow-up me-1"></i>{{ t_label_sortie }}</span>
-                                {% endif %}
-                            </td>
-                            <td class="text-muted">{{ transaction.description or '—' }}</td>
-                            <td class="text-end fw-semibold text-nowrap {{ 'text-success' if est_entree else 'text-danger' }}">
-                                {{ '+' if est_entree else '−' }}{{ "%.2f"|format(transaction.montant) }} $
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div id="noResults" class="empty-state" {% if transactions %}style="display: none;"{% endif %}>
-                <i class="fas fa-magnifying-glass d-block"></i>
-                {% if transactions %}Aucune opération ne correspond à vos filtres.{% else %}Aucune opération enregistrée pour le moment.{% endif %}
-            </div>
-        </div>
-    </div>
+    <div class="mt-2 small text-muted">Chez les vendeurs · <b>{{ dollars(comptes.values()|sum(attribute=1)) }}</b>
+    {% if not vendeur %} · Total espèces de la boutique · <b>{{ dollars(solde + comptes.values()|sum(attribute=1)) }}</b>{% endif %}</div>
 </div>
-
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    const recherche = document.getElementById('searchTransaction');
-    const debut = document.getElementById('filterDateStart');
-    const fin = document.getElementById('filterDateEnd');
-    const type = document.getElementById('filterType');
-    const corps = document.getElementById('transactionTableBody');
-    const aucun = document.getElementById('noResults');
-    const compteur = document.getElementById('compteurLignes');
-    const lignes = Array.from(corps.querySelectorAll('tr'));
-
-    function filtrer() {
-        const terme = recherche.value.toLowerCase();
-        let visibles = 0;
-        lignes.forEach(row => {
-            const date = row.dataset.date;
-            const ok = row.textContent.toLowerCase().includes(terme)
-                && (!debut.value || date >= debut.value)
-                && (!fin.value || date <= fin.value)
-                && (!type.value || row.dataset.type === type.value);
-            row.style.display = ok ? '' : 'none';
-            if (ok) visibles++;
-        });
-        compteur.textContent = visibles;
-        if (lignes.length) aucun.style.display = visibles ? 'none' : 'block';
-    }
-
-    [recherche].forEach(el => el.addEventListener('input', filtrer));
-    [debut, fin, type].forEach(el => el.addEventListener('change', filtrer));
-
-    document.getElementById('resetFilters').addEventListener('click', () => {
-        recherche.value = debut.value = fin.value = type.value = '';
-        filtrer();
-    });
-
-    const echapper = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-    document.getElementById('printButton').addEventListener('click', () => {
-        const lignesVisibles = lignes.filter(r => r.style.display !== 'none').map(r => `
-            <tr>${Array.from(r.cells).map(c => `<td>${echapper(c.textContent.trim().replace(/\s+/g, ' '))}</td>`).join('')}</tr>`).join('');
-        const fenetre = window.open('', '', 'height=700,width=900');
-        fenetre.document.write(`
-            <html><head><title>{{ t_titre_impression }}</title>
-            <style>
-                body { font-family: Arial, sans-serif; margin: 24px; color: #0f172a; }
-                h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; color: #475569; margin: 4px 0 16px; font-weight: normal; }
-                p { font-size: 12px; color: #64748b; margin: 2px 0; }
-                table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
-                th, td { border: 1px solid #e2e8f0; padding: 7px 9px; text-align: left; }
-                th { background: #f1f5f9; } td:last-child, th:last-child { text-align: right; }
-            </style></head><body>
-            <h1>MKM Shop</h1><h2>{{ t_titre_impression }}</h2>
-            <p>Période : ${debut.value || 'début'} → ${fin.value || 'aujourd\'hui'}</p>
-            <p>Imprimé le ${new Date().toLocaleString('fr-FR')}</p>
-            <table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Montant</th></tr></thead>
-            <tbody>${lignesVisibles}</tbody></table></body></html>`);
-        fenetre.document.close();
-        fenetre.print();
-    });
-});
-</script>
+{% endif %}
+<div class="row g-2 mb-2">
+    {% for titre, montant, color in [('Solde actuel' if not bancaire or centrale else 'Contribution de la boutique',solde,''), ('Ouverture',ouverture,''),('Entrées',entrees,'text-success'),('Sorties',sorties,'text-danger')] %}
+    <div class="col-6 col-xl-3"><div class="card card-body h-100 {{ 'solde-card' if loop.first }}">
+        <small>{{ titre }}</small><b class="fs-5 {{ color }}">{{ dollars(montant) }}</b>
+    </div></div>
+    {% endfor %}
+</div>
+<div class="small text-muted mb-3">Ouverture et mouvements du {{ du.strftime('%d/%m/%Y') }}{% if au %} au {{ au.strftime('%d/%m/%Y') }}{% else %} à maintenant{% endif %} · Solde actuel sur tout le journal{% if centrale %}, toutes boutiques confondues{% endif %}.</div>
+{% if not vendeur %}
+<details class="card mb-3 no-print">
+    <summary class="p-3 fw-semibold text-primary">+ Mouvement manuel · {{ g.site.nom }}</summary>
+    <form method="post" class="row g-2 p-3 pt-0 align-items-end" data-sans-ajax>
+        <input type="hidden" name="numero" value="{{ numero }}">
+        <label class="col-sm-3">Opération
+            <select name="type_transaction" class="form-select">
+                <option value="{{ type_entree }}">{{ 'Dépôt' if bancaire else 'Entrée' }}</option>
+                {% if not bancaire or centrale %}<option value="{{ type_sortie }}">{{ 'Retrait' if bancaire else 'Sortie' }}</option>{% endif %}
+            </select>
+        </label>
+        <label class="col-sm-3">Montant ($)<input name="montant" type="number" min="0.01" step="0.01" required class="form-control"></label>
+        <label class="col-sm-4">Motif<input name="description" maxlength="200" required class="form-control"></label>
+        <div class="col-sm-2"><button class="btn btn-primary w-100">Enregistrer</button></div>
+        <small class="text-muted">Pour déplacer de l’argent entre la caisse et la banque, utilisez un virement. Une saisie manuelle ne modifie que ce compte.</small>
+    </form>
+</details>
+{% endif %}
+<section class="card">
+    <div class="p-3">
+        <div class="barre"><h2 class="h6 mb-0 fw-bold">Journal · {{ nav.total }} mouvement(s)</h2>
+            <span class="small">Variation filtrée · <b>{{ dollars(net) }}</b></span>
+            <button class="btn btn-sm btn-outline-secondary no-print" onclick="window.print()">Imprimer la page</button>
+        </div>
+        <form method="get" class="row g-2 align-items-end mt-1 no-print">
+            {% if vendeur %}<input type="hidden" name="vendeur" value="{{ vendeur }}">{% endif %}
+            {% if centrale %}
+            <label class="col-12 col-lg">Boutique<select class="form-select form-select-sm" name="boutique">
+                <option value="">Toutes</option>
+                {% for b in g.sites.values() %}<option value="{{ b.id }}" {{ 'selected' if b.id==site }}>{{ b.nom }}</option>{% endfor %}
+            </select></label>{% endif %}
+            <label class="col-12 col-lg">Recherche<input class="form-control form-control-sm" name="q" value="{{ terme }}" placeholder="Motif, facture, référence"></label>
+            {% for cle,label in [('debut','Du'),('fin','Au')] %}
+            <label class="col-6 col-lg">{{ label }}<input class="form-control form-control-sm" type="date" name="{{ cle }}" value="{{ request.args.get(cle,'') }}"></label>
+            {% endfor %}
+            <label class="col-6 col-lg">Sens<select class="form-select form-select-sm" name="type">
+                {% for cle,label in [('', 'Tous'),(type_entree,'Entrées'),(type_sortie,'Sorties')] %}
+                <option value="{{ cle }}" {{ 'selected' if cle==request.args.get('type') }}>{{ label }}</option>
+                {% endfor %}
+            </select></label>
+            <div class="col-auto"><button class="btn btn-sm btn-primary">Filtrer</button> <a class="btn btn-sm btn-link" href="{{ url_for(request.endpoint,vendeur=vendeur) }}">Effacer</a></div>
+        </form>
+    </div>
+    {% for e in lignes %}
+    {% set positif = e.type_transaction == type_entree %}
+    <div class="mouvement">
+        <div class="date small">{{ e.date_transaction.strftime('%d/%m/%Y %H:%M') }} · #{{ e.id }}</div>
+        <div class="text-break"><strong>{{ e.description or 'Sans libellé' }}</strong>
+            <small class="text-muted d-block">{% if centrale %}{{ e.site }} · {% endif %}{{ e.operateur or 'Historique' }}{% if e.reference %} · {{ e.reference[:12] }}{% endif %}</small>
+        </div>
+        <b class="{{ 'text-success' if positif else 'text-danger' }}">{{ '+' if positif else '−' }} {{ dollars(e.montant) }}</b>
+        {% if e.boutique_id == g.site_id %}
+        <a href="{{ url_for('finance.justificatif',compte='banque' if bancaire else 'caisse',id=e.id) }}" class="btn btn-sm btn-outline-secondary no-print" target="_blank" rel="noopener" aria-label="Justificatif 80 mm n° {{ e.id }}"><i class="fas fa-print"></i></a>
+        {% else %}<span title="Ouvrir cette boutique pour imprimer">{{ e.site[:2] }}</span>{% endif %}
+    </div>
+    {% else %}<p class="text-center text-muted py-4">Aucun mouvement pour cette sélection.</p>{% endfor %}
+    {% include 'partials/pagination.html' %}
+</section>
+</div>
+{% endblock %}
