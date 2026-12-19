@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block titre %}{% endblock %}</title>
+<style>
+/* Rouleau 80 mm, zone imprimable du pilote XP-80C proche de 72 mm. */
+@page { margin:0; size:auto }
+* { box-sizing:border-box; margin:0; padding:0 }
+body { color:#000; background:#fff; font:12px/1.22 "Courier New",monospace }
+main { width:70mm; max-width:100%; margin:auto; padding:2mm 0 4mm; overflow-wrap:anywhere }
+header,footer { text-align:center }
+.company-name { text-transform:uppercase; margin-bottom:2px }
+.company-details { margin:1px 0 }
+.receipt-divider { margin:5px 0; text-align:center; font-weight:700; overflow:hidden; white-space:nowrap }
+h1 { font-size:14px; font-weight:bold; text-align:center; text-transform:uppercase; margin-bottom:5px }
+.info-line { display:flex; justify-content:space-between; align-items:baseline; gap:4px; margin:3px 0; font-weight:bold }
+.info-line span:first-child { flex-shrink:0 }
+.info-line span:last-child { min-width:0; text-align:right }
+.items-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px }
+.items-table th,.items-table td { border:1px solid #000; padding:3px 2px; vertical-align:top }
+.items-table th { font-weight:bold; text-align:center; background:#eee }
+.items-table td { text-align:right; font-weight:bold }
+.items-table td:first-child { text-align:left; font-weight:normal }
+.items-table td:nth-child(2) { text-align:center }
+.items-table .compact { font:700 10px/1.3 Arial,sans-serif; font-variant-numeric:tabular-nums }
+.retrait { display:block; font:bold 10px/1.2 Arial,sans-serif; margin-top:2px }
+thead { display:table-header-group }
+tr,header,.receipt-info,.framed-section,footer { break-inside:avoid; page-break-inside:avoid }
+.framed-section { border:1.4pt solid #000; padding:3px 5px; margin:5px 0 }
+.total-line { font-size:14px; padding-bottom:4px; border-bottom:1px dashed #000 }
+.dette { padding-top:4px; border-top:1px dashed #000; font-size:13px }
+.remise { font-size:11px }
+footer { font-size:10px; font-weight:bold }
+footer strong { display:block; margin:4px 0; font-size:13px }
+footer p { margin:3px 0 }
+button { display:none }
+@media screen { body:not(.apercu) button { display:block; margin:10px auto; padding:9px 16px; cursor:pointer } }
+{% block styles_ticket %}{% endblock %}
+</style>
+</head>
+<body{% if apercu %} class="apercu"{% endif %}>
+<button onclick="window.print()">Imprimer · 80 mm</button>
+{% macro prix(n) -%}{{ "%.2f"|format((n or 0)|float) }}{%- endmacro %}
+{% macro ligne(libelle,valeur,classe='') -%}
+<div class="info-line {{ classe }}"><span>{{ libelle }}</span><span>{{ valeur }}</span></div>
+{%- endmacro %}
+<main>
+<header>
+    {% include 'partials/entete_boutique.html' %}
+    <div aria-hidden="true" class="receipt-divider">================================</div>
+    <h1>{% block entete %}{% endblock %}</h1>
+    {% if facture.annulee %}<div class="framed-section"><b>FACTURE ANNULÉE</b></div>{% endif %}
+</header>
+{% block contenu_ticket %}{% endblock %}
+</main>
+</body>
+</html>

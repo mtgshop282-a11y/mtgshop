@@ -1,58 +1,64 @@
-<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ bon.reference }} · {{ g.site.nom }}</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#eef2f5;color:#14263a;font:15px/1.45 system-ui,sans-serif}
-main{max-width:800px;margin:24px auto;padding:5%;background:white;overflow-wrap:anywhere}
-header,footer,.meta{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
-header{border-bottom:3px solid #18576c;padding-bottom:16px}
-h1{font-size:20px;margin:0}
-button{font:inherit;padding:10px 16px;background:#18576c;color:white;border:0;border-radius:6px;cursor:pointer}
-.meta{margin:20px 0}
-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}
-th,td{border-bottom:1px solid #bdcad3;padding:9px 3px;text-align:right}
-th:first-child,td:first-child{text-align:left;width:34%}
-tfoot{font-weight:bold}
-tr,footer{break-inside:avoid}
-footer{margin-top:36px}
-footer div{border-bottom:1px solid;min-height:80px;flex:1}
-@media(max-width:520px){main{padding:12px;margin:0}table{font-size:12px}th:first-child,td:first-child{width:27%}}
-@media print{body{background:white;color:black}main{margin:0;padding:0;max-width:none}button{display:none}tfoot{display:table-row-group}}
-@page{margin:15mm}
-</style>
-</head>
-<body>
-<main>
-<header>
-    <div>{% include 'partials/entete_boutique.html' %}</div>
-    <div><h1>Bon de livraison</h1><strong>{{ bon.reference }}</strong><br>{{ bon.date.strftime('%d/%m/%Y · %H:%M') }} UTC</div>
-</header>
-{% if facture.annulee %}<h2>ANNULÉ · Facture annulée</h2>{% endif %}
-<div class="meta">
-    <div>Client<br><strong>{{ facture.nom_client }}</strong></div>
-    <div>Facture<br><strong>#{{ facture.id }}</strong></div>
-    <div>Lieu de retrait<br><strong>{{ livraison.lieu_retrait or 'Dépôt' }}</strong></div>
-</div>
-<table>
-    <thead><tr><th>Article</th><th>Qté prévue</th><th>Déjà remis</th><th>Ce retrait</th><th>Reste</th></tr></thead>
+{% extends 'partials/ticket_80mm.html' %}
+{% block titre %}{{ bon.reference }} · {{ g.site.nom }}{% endblock %}
+{% block entete %}Bon de livraison<br>{{ bon.reference }}{% endblock %}
+{% block styles_ticket %}
+.items-table th { font-size:10px; vertical-align:middle }
+.items-table td:not(:first-child) { text-align:center; vertical-align:middle }
+.items-table :is(th,td):nth-child(4) { border-inline:1.4pt solid; font-weight:900 }
+.items-table td:nth-child(4):not(.compact) { font-size:13px }
+.notes { white-space:pre-wrap; font-size:11px; margin:5px 0 }
+.signatures { display:flex; gap:4mm; margin:3mm 0; font-size:11px }
+.signatures div { flex:1; min-height:15mm; border-bottom:1px solid }
+{% endblock %}
+{% block contenu_ticket %}
+{% set lieu = {'depot_principal':'Dépôt principal','depot_secondaire':'Dépôt secondaire','entrepot':'Entrepôt central'} %}
+{% set retire = bon.lignes|sum(attribute='quantite') %}
+{% set reste = bon.lignes|sum(attribute='reste') %}
+<section class="receipt-info">
+    {{ ligne('FACTURE','#' ~ facture.id) }}
+    {{ ligne('DATE',bon.date.strftime('%d/%m/%Y')) }}
+    {{ ligne('HEURE',bon.date.strftime('%H:%M UTC')) }}
+    {{ ligne('CLIENT',facture.nom_client) }}
+    {{ ligne('RETRAIT',lieu.get(livraison.lieu_retrait,livraison.lieu_retrait or 'Dépôt')) }}
+    {{ ligne('REMIS PAR',bon.operateur) }}
+</section>
+<div aria-hidden="true" class="receipt-divider">--------------------------------</div>
+<table class="items-table" aria-label="Quantités par article au moment du retrait">
+    <colgroup><col style="width:30%"><col style="width:17%"><col style="width:16%"><col style="width:21%"><col style="width:16%"></colgroup>
+    <thead><tr>
+        <th>ARTICLE</th><th>QTÉ<br>PRÉVUE</th><th>DÉJÀ<br>REMIS</th><th>CE<br>RETRAIT</th><th>RESTE</th>
+    </tr></thead>
     <tbody>
-    {% for ligne in bon.lignes %}
-    <tr><td>{{ ligne.article }}</td><td>{{ ligne.commande }}</td><td>{{ ligne.avant }}</td>
-        <td><strong>{{ ligne.quantite }}</strong></td><td>{{ ligne.reste }}</td></tr>
+    {% for article in bon.lignes %}
+        <tr>
+            <td>{{ article.article }}</td>
+            {% for q in (article.commande,article.avant,article.quantite,article.reste) %}
+            <td{% if q|string|length > 4 %} class="compact"{% endif %}>{{ q }}</td>
+            {% endfor %}
+        </tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><td>Total</td>{% for cle in ['commande','avant','quantite','reste'] %}<td>{{ bon.lignes|sum(attribute=cle) }}</td>{% endfor %}</tr></tfoot>
 </table>
-<p>Solde après ce retrait · <strong>{{ bon.lignes|sum(attribute='reste') }} unité(s)</strong></p>
-{% if bon.frais %}<p>Frais de ce retrait · {{ "%.2f"|format(bon.frais) }} $</p>{% endif %}
-{% if bon.notes %}<p>Observations · {{ bon.notes }}</p>{% endif %}
-<p>Ce bon atteste uniquement les quantités de la colonne « Ce retrait ».</p>
-<footer><div>Remis par {{ bon.operateur }}<br>Signature</div><div>Reçu par<br>Nom et signature</div></footer>
-<p><button onclick="window.print()">Imprimer ou enregistrer en PDF</button></p>
-</main>
-</body>
-</html>
+<section class="framed-section">
+    {{ ligne('CE RETRAIT',retire ~ (' unité' if retire == 1 else ' unités'),'total-line') }}
+    {{ ligne('QTÉ COMMANDÉE',bon.lignes|sum(attribute='commande')) }}
+    {{ ligne('RETRAITS PRÉCÉDENTS',bon.lignes|sum(attribute='avant')) }}
+    {{ ligne('RESTE À LIVRER',reste ~ (' unité' if reste == 1 else ' unités'),'dette') }}
+    {% if bon.frais %}{{ ligne('FRAIS DU RETRAIT',prix(bon.frais) ~ ' $') }}{% endif %}
+</section>
+{% if bon.notes %}<p class="notes"><b>OBSERVATIONS</b> · {{ bon.notes }}</p>{% endif %}
+<footer>
+    {% if facture.annulee %}
+    <strong>BON ANNULÉ</strong>
+    {% else %}
+    <p>Ce bon atteste uniquement les quantités de la colonne « Ce retrait ».</p>
+    <div class="signatures">
+        <div>Remis par<br>Signature</div>
+        <div>Reçu par<br>Nom et signature</div>
+    </div>
+    <div aria-hidden="true" class="receipt-divider">================================</div>
+    <strong>Merci pour votre confiance !</strong>
+    <p>À bientôt chez {{ g.site.nom }}</p>
+    {% endif %}
+</footer>
+{% endblock %}
