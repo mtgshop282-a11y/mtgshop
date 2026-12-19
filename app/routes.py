@@ -762,6 +762,17 @@ def api_search_produits():
         }), 500
 
 
+def _ticket_thermique(data, apercu=True):
+    # Données déjà chargées, sans requêtes de tableau de bord ni copie HTML dans Neon.
+    return current_app.jinja_env.get_template("imprimer_facture.html").render(
+        facture=data["facture"], ventes=data["ventes"], apercu=apercu, g=g)
+
+
+def _confirmation_ticket(ticket):
+    data = json.loads(ticket)
+    return jsonify(**data, ticket_html=_ticket_thermique(data))
+
+
 def _recu(cle):
     return db.session.get(RecuVente, (g.site_id, current_user.id, cle))
 
@@ -772,7 +783,7 @@ def _recu(cle):
 def confirmation_vente(cle):
     recu = _recu(str(cle))
     if recu:
-        return current_app.response_class(recu.ticket, mimetype="application/json")
+        return _confirmation_ticket(recu.ticket)
     return jsonify(success=False, message="Aucune confirmation disponible."), 404
 
 
@@ -892,7 +903,7 @@ def api_finaliser_vente():
             if recu:
                 if recu.empreinte != empreinte:
                     return jsonify(success=False, message="Cette référence a déjà servi."), 409
-                return current_app.response_class(recu.ticket, mimetype="application/json")
+                return _confirmation_ticket(recu.ticket)
         if "lignes" in data:
             actuel = [[x.id, x.produit_id, x.quantite, int(x.prix * 100)] for x in existant]
             if data["lignes"] != actuel:
@@ -1094,10 +1105,10 @@ def api_finaliser_vente():
             else:
                 response_data['message'] = f'Vente comptant #{facture_id} enregistrée avec succès!'
         
-        resultat = jsonify(response_data)
+        resultat = jsonify(**response_data, ticket_html=_ticket_thermique(response_data))
         if cle:
             db.session.add(RecuVente(boutique_id=g.site_id, vendeur_id=current_user.id,
-                                     cle=cle, empreinte=empreinte, ticket=resultat.get_data(as_text=True)))
+                                     cle=cle, empreinte=empreinte, ticket=current_app.json.dumps(response_data)))
         db.session.commit()
         return resultat
     except Exception:
@@ -1137,21 +1148,17 @@ def ventes():
 @login_required
 @permission_required('gestion_ventes')
 def details_facture(id):
-    facture = Factures.query.options(joinedload(Factures.vendeur)).filter_by(id=id).first_or_404()
-    ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(facture_id=id).all()
-    
-    # Récupérer les infos de livraison si elles existent
-    livraison_info = None
-    if facture.type_livraison in ('depot', 'mixte'):
-        livraison_info = LivraisonDepot.query.filter_by(facture_id=facture.id).first()
-    
-    # Le template details_facture.html n'existe pas : on affiche la facture imprimable
-    return render_template('imprimer_facture.html', facture=facture, ventes=ventes, livraison_info=livraison_info)
+    return _ticket_thermique(_donnees_facture(id), apercu=request.args.get("apercu") == "1")
+
 
 @bp.route('/factures/<int:id>/details.json')
 @login_required
 @permission_required('gestion_ventes')
 def details_facture_json(id):
+    return jsonify(_donnees_facture(id))
+
+
+def _donnees_facture(id):
     facture = Factures.query.options(joinedload(Factures.vendeur)).filter_by(id=id).first_or_404()
     ventes = Ventes.query.options(joinedload(Ventes.produit)).filter_by(facture_id=id).all()
     
@@ -1168,6 +1175,7 @@ def details_facture_json(id):
         'date_facture': facture.date_facture.strftime('%d/%m/%Y %H:%M'),
         'date_facture_iso': facture.date_facture.isoformat(),
         'paiement_credit': facture.paiement_credit,
+        'a_ete_en_credit': facture.a_ete_en_credit,
         'montant_cash': float(facture.montant_cash),
         'montant_credit': float(facture.montant_credit),
         'type_livraison': facture.type_livraison,
@@ -1192,10 +1200,10 @@ def details_facture_json(id):
             'montant_total': float(vente.montant_total)
         })
     
-    return jsonify({
+    return {
         'facture': facture_data,
         'ventes': ventes_data
-    })
+    }
 
 
 @bp.route('/factures/<int:facture_id>/annuler', methods=['POST'])

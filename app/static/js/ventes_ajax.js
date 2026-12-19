@@ -116,17 +116,7 @@ class Caisse {
         });
         document.querySelectorAll('[data-fermer]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
         $('ticket').onclose=()=>$('scan-code').focus();
-        $('imprimer').onclick=()=>{
-            const win=window.open('','_blank');
-            if(!win) return window.print();
-            win.document.title=$('recu h2').textContent;
-            const style=win.document.createElement('style');
-            style.textContent='body{font:13px system-ui;margin:4mm;color:black;overflow-wrap:anywhere}.barre{display:flex;justify-content:space-between;gap:5px}.fiche{border-bottom:1px dashed;padding:6px 0;break-inside:avoid}h2{font-size:17px}@page{margin:4mm}';
-            win.document.head.append(style);
-            win.document.body.append($('recu').cloneNode(true));
-            win.onafterprint=()=>win.close();
-            win.print();
-        };
+        $('imprimer').onclick=()=>$('recu').contentWindow.print();
         document.addEventListener('keydown',e=>{
             if(document.querySelector('dialog[open]') || $('poste').disabled || e.altKey || e.ctrlKey || e.metaKey) return;
             const champ={F2:'scan-code',F4:'nom_client',F8:'btn-finaliser'}[e.key];
@@ -357,24 +347,14 @@ class Caisse {
         this.afficherFacture(d);
     }
     afficherFacture(d){
-        const f=d.facture,box=$('recu');
-        box.replaceChildren($('entete-boutique').content.cloneNode(true));
-        box.append(element('h2','Facture #'+f.id,'mt-3'),element('p',f.date_facture+' · '+f.vendeur,'small'),
-            element('strong',f.nom_client||'Client de passage'));
-        for(const v of d.ventes){
-            const ligne=element('div','','fiche');
-            ligne.append(element('strong',v.produit_nom+' · '+lieu(v.retrait||f.type_livraison)),
-                element('div',v.quantite+' × '+argent(cents(v.prix_unitaire))+' = '+argent(cents(v.montant_total))));
-            box.append(ligne);
+        const frame=$('recu');
+        $('imprimer').disabled=true;
+        frame.onload=()=>{ $('imprimer').disabled=false; };
+        if(d.ticket_html) frame.srcdoc=d.ticket_html;
+        else {
+            frame.removeAttribute('srcdoc');
+            frame.src='/factures/'+encodeURIComponent(d.facture.id)+'?apercu=1';
         }
-        const bilan=[['Total',f.montant_total],['Payé',f.montant_cash],['Reste à payer',f.montant_credit]];
-        if(f.remise_totale>0) bilan.unshift(['Remise incluse',f.remise_totale]);
-        for(const [libelle,valeur] of bilan){
-            const row=element('div','','barre mt-2');
-            row.append(element('span',libelle),element('strong',argent(cents(valeur))));
-            box.append(row);
-        }
-        if(d.livraison_info) box.append(element('p','Retrait n° '+d.livraison_info.id+' · '+f.lieu_retrait.replaceAll('_',' '),'mt-3'));
         $('ticket').showModal();
     }
 }

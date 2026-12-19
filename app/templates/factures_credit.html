@@ -527,7 +527,7 @@
         frame.title = 'Facture ' + factureId;
         frame.className = 'w-100 border-0';
         frame.style.height = '60vh';
-        frame.src = '/factures/' + encodeURIComponent(factureId);
+        frame.src = '/factures/' + encodeURIComponent(factureId) + '?apercu=1';
         document.getElementById('factureDetailsContent').replaceChildren(frame);
     }
 
